@@ -1,0 +1,179 @@
+/*
+ * Sulabha design tokens.
+ *
+ * This file is the entire visual system. Every accessibility mode is a class
+ * on <html> that overrides a handful of these variables — adding a new mode
+ * should be a five-line block here, never a change to a component.
+ *
+ * Rule enforced across the codebase: no component hardcodes a colour, a font
+ * size, or a tap-target size. If a value should respond to a mode, it lives here.
+ *
+ * The palette is theme-aware independently of accessibility mode: light is the
+ * default and the only palette in --root--, dark is layered on top via
+ * prefers-color-scheme and an explicit [data-theme="dark"] toggle (see
+ * lib/theme.js). Accessibility overrides below win over both, because they
+ * are applied via html.<mode> classes that come after in source order.
+ */
+
+:root {
+  /* Scale — --font-scale multiplies the root font size, so every rem-based
+     size in the app (including Tailwind's) grows with it. */
+  --font-scale: 1;
+  --tap-min: 44px;
+  --radius: 10px;
+  --radius-sm: 6px;
+  --motion: 200ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Surface + text — warm cream, not pure white. */
+  --bg: #f4f1ea;
+  --surface: #fffdf9;
+  --surface-2: #ebe7dd;
+  --fg: #16140f;
+  --fg-muted: #57534a;
+  --fg-subtle: #6b665b;
+  --line: #ddd7c9;
+
+  /* Accent — terracotta, with a gold secondary for badges/highlights. */
+  --accent: #c9441e;
+  --accent-strong: #b03b16;
+  --accent-fg: #fff8f2;
+  --accent-soft: #f3e6dd;
+  --gold: #8a6a17;
+  --focus: #c9441e;
+  --focus-width: 2px;
+  --danger: #9c2f26;
+  --success: #0c6b47;
+
+  /* Type */
+  --font-body: 'Archivo', -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Instrument Serif', 'Iowan Old Style', Georgia, serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --line-height: 1.6;
+  --letter-spacing: 0;
+}
+
+/* Dark palette, only when no explicit light choice is stamped. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #0a0a0b;
+    --surface: #17171a;
+    --surface-2: #202025;
+    --fg: #f3f0ea;
+    --fg-muted: #a5a099;
+    --fg-subtle: #8a847a;
+    --line: #2a2a2f;
+
+    --accent: #ff6a3d;
+    --accent-strong: #c9441e;
+    --accent-fg: #1a0d07;
+    --accent-soft: #2c1a10;
+    --gold: #d9a441;
+    --focus: #ff6a3d;
+  }
+}
+
+/* Explicit dark choice always wins, regardless of OS preference. */
+:root[data-theme='dark'] {
+  --bg: #0a0a0b;
+  --surface: #17171a;
+  --surface-2: #202025;
+  --fg: #f3f0ea;
+  --fg-muted: #a5a099;
+  --fg-subtle: #8a847a;
+  --line: #2a2a2f;
+
+  --accent: #ff6a3d;
+  --accent-strong: #c9441e;
+  --accent-fg: #1a0d07;
+  --accent-soft: #2c1a10;
+  --gold: #d9a441;
+  --focus: #ff6a3d;
+}
+
+/* Applies --font-scale to everything measured in rem. */
+html {
+  font-size: calc(100% * var(--font-scale));
+  background: var(--bg);
+}
+
+/* ---- Accessibility modes ------------------------------------------------ */
+/* These override the theme palette above regardless of light/dark, because
+   an accessibility need is a stronger requirement than an aesthetic choice. */
+
+/* Derived from profile.lowVision. Yellow-on-black is the conventional
+   high-contrast pairing; cyan is reserved for focus so it never collides. */
+html.contrast-high {
+  --bg: #000000;
+  --surface: #0d0d0d;
+  --surface-2: #1a1a1a;
+  --fg: #ffeb3b;
+  --fg-muted: #ffeb3b;
+  --fg-subtle: #ffeb3b;
+  --line: #ffeb3b;
+  --accent: #00e5ff;
+  --accent-strong: #00b8cc;
+  --accent-fg: #000000;
+  --accent-soft: #002b33;
+  --focus: #00e5ff;
+  --focus-width: 3px;
+}
+
+/* Derived from profile.motor. 56px is the comfortable floor for imprecise
+   pointing; WCAG's 44px minimum assumes an unimpaired pointer. */
+html.touch-large {
+  --tap-min: 56px;
+  --radius: 14px;
+}
+
+/* Derived from profile.cognitive. OpenDyslexic is not bundled — the stack
+   degrades to a wide, high-x-height fallback rather than failing silently. */
+html.font-dyslexic {
+  --font-body: 'OpenDyslexic', 'Comic Sans MS', 'Trebuchet MS', Verdana, sans-serif;
+  --font-display: var(--font-body);
+  --letter-spacing: 0.05em;
+  --line-height: 1.9;
+}
+
+/* Derived from profile.colourBlind. Signals must never be carried by hue
+   alone; components pair every colour cue with a label or an icon. */
+html.palette-safe {
+  --accent: #0057b8;
+  --accent-strong: #00408a;
+  --accent-soft: #dbe7f7;
+  --gold: #0057b8;
+  --danger: #8a4b00;
+  --success: #005c8a;
+}
+
+/* ---- Motion -------------------------------------------------------------- */
+
+/* Honours the app's own toggle and the operating system's preference. Two
+   media queries cost nothing and demonstrate the app respects settings it
+   did not invent. */
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --line: #6b7684;
+    --fg-muted: #2b3440;
+    --focus-width: 3px;
+  }
+}

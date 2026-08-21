@@ -1,0 +1,85 @@
+@import 'tailwindcss';
+@import './styles/tokens.css';
+
+/* Expose the design tokens to Tailwind so `bg-bg`, `text-fg`, `border-line`,
+   `rounded-token` etc. resolve to the same variables the accessibility modes
+   override. Utilities and raw CSS then stay in sync by construction. */
+@theme {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-gold: var(--gold);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --radius-token: var(--radius);
+  --radius-token-sm: var(--radius-sm);
+  --font-body: var(--font-body);
+  --font-display: var(--font-display);
+  --font-mono: var(--font-mono);
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  line-height: var(--line-height);
+  letter-spacing: var(--letter-spacing);
+  min-height: 100vh;
+  transition: background-color var(--motion) var(--ease), color var(--motion) var(--ease);
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+
+/* One focus style for the whole app, driven by tokens so high-contrast mode
+   thickens and recolours it automatically. Never remove this without
+   replacing it — keyboard users lose the app entirely. */
+:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Every interactive element meets the current tap-target floor. Because
+   --tap-min is a token, motor mode widens all of them at once. */
+button,
+a[role='button'],
+input,
+select,
+textarea {
+  min-height: var(--tap-min);
+}
+
+button,
+a {
+  font-family: inherit;
+}
+
+/* Visible only when focused — the first Tab on any page reaches it. */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  padding: 0.75rem 1.25rem;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+
+.skip-link:focus {
+  left: 0;
+}

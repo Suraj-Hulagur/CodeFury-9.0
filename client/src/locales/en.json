@@ -1,0 +1,100 @@
+{
+  "app": {
+    "name": "Sulabha",
+    "tagline": "The internet, on your terms."
+  },
+  "nav": {
+    "label": "Main",
+    "home": "Home",
+    "gully": "Digital Gully",
+    "simulators": "Simulators",
+    "map": "Inclusion Map",
+    "smartdoc": "Smart Doc",
+    "voice": "Voice",
+    "community": "Community",
+    "sign": "Sign Digits"
+  },
+  "shell": {
+    "skipToContent": "Skip to main content",
+    "language": "Language",
+    "chooseLanguage": "Choose a language",
+    "readAloud": "Read this aloud",
+    "stopReading": "Stop reading",
+    "signIn": "Sign in",
+    "menu": "Menu",
+    "themeLight": "Switch to light theme",
+    "themeDark": "Switch to dark theme"
+  },
+  "a11y": {
+    "open": "Accessibility settings",
+    "close": "Close accessibility settings",
+    "title": "Accessibility",
+    "subtitle": "Change anything here. Nothing is locked in.",
+    "contrastHigh": "High contrast",
+    "paletteSafe": "Colour-safe palette",
+    "dyslexiaFont": "Easier-to-read font",
+    "largeTouch": "Bigger buttons",
+    "reduceMotion": "Reduce motion",
+    "captions": "Always show captions",
+    "ttsAuto": "Read pages aloud automatically",
+    "simpleMode": "Simple mode",
+    "textSize": "Text size",
+    "textSizeNormal": "Normal",
+    "textSizeLarge": "Large",
+    "textSizeLarger": "Larger",
+    "textSizeLargest": "Largest",
+    "reset": "Reset to my profile"
+  },
+  "home": {
+    "title": "The internet, on your terms.",
+    "intro": "Tell Sulabha once how you experience the digital world. Every screen after that is shaped around your answer.",
+    "start": "Set up Sulabha for me",
+    "explore": "Look around first"
+  },
+  "routes": {
+    "onboarding": {
+      "title": "Set up Sulabha",
+      "blurb": "Three short steps: your language, how you use the web, and a preview of what changes."
+    },
+    "gully": {
+      "title": "Digital Gully",
+      "blurb": "A village you can walk through. Practise using a bank, a post office, and a shop where nothing can go wrong."
+    },
+    "simulators": {
+      "title": "Simulators",
+      "blurb": "See a page the way someone else sees it — colour blindness, low vision, and more. Built for people who design and build things."
+    },
+    "map": {
+      "title": "Inclusion Map",
+      "blurb": "Accessibility across India, state by state, with the schemes and helplines that exist in each one."
+    },
+    "smartdoc": {
+      "title": "Smart Doc",
+      "blurb": "Photograph a notice or paste a letter. Get it back in plain words, read aloud, and fill any form it asks for by speaking."
+    },
+    "voice": {
+      "title": "Voice",
+      "blurb": "Speak and see your words appear. Dictate a single answer, or keep talking and let it write everything down."
+    },
+    "community": {
+      "title": "Community",
+      "blurb": "Real helplines, real schemes, real contacts — and a board where you can ask someone for help."
+    },
+    "sign": {
+      "title": "Sign Digits",
+      "blurb": "Hold up a number of fingers to choose an option. No touching, no talking."
+    },
+    "notFound": {
+      "title": "That page isn't here",
+      "blurb": "The link may be old, or the page may have moved.",
+      "back": "Go to the home page"
+    }
+  },
+  "status": {
+    "planned": "Not built yet",
+    "note": "This page is a placeholder. The feature lands here."
+  },
+  "footer": {
+    "built": "Built for CodeFury 9.0 · Accessibility & Inclusive Technology"
+  }
+}
