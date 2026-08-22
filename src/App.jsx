@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import translations from './i18n';
+import { hashPassword, encryptPayload, decryptPayload, generateRandomBytes, bytesToHex } from './cryptoUtils';
 import TopNavbar from './components/TopNavbar';
 import Dashboard from './components/Dashboard';
+import ExploreReels from './components/ExploreReels';
 import SmartDoc from './components/SmartDoc/SmartDoc';
 import VoiceSuite from './components/VoiceSuite';
 import InclusionMap from './components/InclusionMap';
@@ -11,7 +13,47 @@ import SignDigitRecognizer from './components/SignDigitRecognizer';
 import ChatBotWidget from './components/ChatBotWidget';
 import DynamicBackground from './components/DynamicBackground';
 
-export default function App() {
+function loadFirebaseSDK() {
+  return new Promise((resolve, reject) => {
+    if (window.firebase && window.firebase.auth) {
+      resolve(window.firebase);
+      return;
+    }
+    
+    let scriptApp = document.getElementById("firebase-app-script");
+    if (!scriptApp) {
+      scriptApp = document.createElement("script");
+      scriptApp.id = "firebase-app-script";
+      scriptApp.src = "https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js";
+      scriptApp.async = true;
+      document.head.appendChild(scriptApp);
+    }
+    
+    const checkFirebaseLoaded = setInterval(() => {
+      if (window.firebase) {
+        clearInterval(checkFirebaseLoaded);
+        
+        let scriptAuth = document.getElementById("firebase-auth-script");
+        if (!scriptAuth) {
+          scriptAuth = document.createElement("script");
+          scriptAuth.id = "firebase-auth-script";
+          scriptAuth.src = "https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js";
+          scriptAuth.async = true;
+          document.head.appendChild(scriptAuth);
+        }
+        
+        const checkAuthLoaded = setInterval(() => {
+          if (window.firebase && window.firebase.auth) {
+            clearInterval(checkAuthLoaded);
+            resolve(window.firebase);
+          }
+        }, 100);
+      }
+    }, 100);
+  });
+}
+
+export default function App({ isClerkActive = false, clerkUser = null, clerkSignOut = null, clerkUserButton = null }) {
   // Global Application State loading helper
   const savedProfile = (() => {
     try {
@@ -24,22 +66,57 @@ export default function App() {
     }
   })();
 
-  const [isAuthenticated, setIsAuthenticated] = useState(!!savedProfile.isAuthenticated);
+  const hasVault = !!localStorage.getItem("aura_secure_vault");
+  const [isAuthenticated, setIsAuthenticated] = useState(savedProfile.isAuthenticated === true);
   const [userName, setUserName] = useState(savedProfile.userName || "Guest");
   const [userEmail, setUserEmail] = useState(savedProfile.userEmail || "");
   const [lang, setLang] = useState(savedProfile.lang || "en");
   const [fontScale, setFontScale] = useState(savedProfile.fontScale || 100);
-  const [dyslexiaMode, setDyslexiaMode] = useState(!!savedProfile.dyslexiaMode);
-  const [voiceNavEnabled, setVoiceNavEnabled] = useState(!!savedProfile.voiceNavEnabled);
+  const [dyslexiaMode, setDyslexiaMode] = useState(savedProfile.dyslexiaMode === true);
+  const [voiceNavEnabled, setVoiceNavEnabled] = useState(savedProfile.voiceNavEnabled === true);
+  const [voiceGuidanceEnabled, setVoiceGuidanceEnabled] = useState(savedProfile.voiceGuidanceEnabled === true);
   const [colorFilter, setColorFilter] = useState(savedProfile.colorFilter || "none");
   const [autoScrollSpeed, setAutoScrollSpeed] = useState(savedProfile.autoScrollSpeed || "none");
   const [activePanel, setActivePanel] = useState("panel-dashboard");
   
   // Modal visibility
-  const [showAuthModal, setShowAuthModal] = useState(!savedProfile.isAuthenticated);
+  const [showAuthModal, setShowAuthModal] = useState(savedProfile.isAuthenticated !== true);
+  const [authMode, setAuthMode] = useState(hasVault ? "signin" : "register");
+  const [authName, setAuthName] = useState("");
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
+  const [authConfirmPassword, setAuthConfirmPassword] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [showPasswordText, setShowPasswordText] = useState(false);
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const [voiceTranscript, setVoiceTranscript] = useState("");
+  const [showGoogleSelector, setShowGoogleSelector] = useState(false);
+  const [googleAccounts, setGoogleAccounts] = useState([]);
+  const [googlePasscodeMode, setGooglePasscodeMode] = useState(""); // "verify" or "initialize"
+  const [googleTargetAcc, setGoogleTargetAcc] = useState(null);
+  const [googlePasscode, setGooglePasscode] = useState("");
+  const [googlePasscodeError, setGooglePasscodeError] = useState("");
+  const [isListeningForEntrance, setIsListeningForEntrance] = useState(false);
   const [isSuccessBadgeVisible, setIsSuccessBadgeVisible] = useState(false);
+
+  // Forgot Password States
+  const [authForgotPasswordMode, setAuthForgotPasswordMode] = useState(false);
+  const [resetEmail, setResetEmail] = useState("");
+  const [newResetPassword, setNewResetPassword] = useState("");
+  const [resetSuccessMessage, setResetSuccessMessage] = useState("");
+  const [resetStep, setResetStep] = useState(1); // 1 = Verify Email, 2 = Set New Passcode
+  const [showConfirmPasswordText, setShowConfirmPasswordText] = useState(false);
+  const [showResetPasswordText, setShowResetPasswordText] = useState(false);
+
+  // Firebase Real Auth configuration states
+  const [isFirebaseConnected, setIsFirebaseConnected] = useState(false);
+  const [showFirebaseConfigPanel, setShowFirebaseConfigPanel] = useState(false);
+  const [fbApiKey, setFbApiKey] = useState("");
+  const [fbAuthDomain, setFbAuthDomain] = useState("");
+  const [fbProjectId, setFbProjectId] = useState("");
+  const [fbAppId, setFbAppId] = useState("");
+  const firebaseAuthRef = useRef(null);
 
   // Chat History & Floating Drawer States
   const [messages, setMessages] = useState([
@@ -52,6 +129,8 @@ export default function App() {
   // References
   const speechRecognitionRef = useRef(null);
   const scrollIntervalRef = useRef(null);
+  const handleVoiceCommandRef = useRef(null);
+  const lastProcessedIndexRef = useRef(-1);
 
   // Light/Dark mode class toggle
   useEffect(() => {
@@ -68,9 +147,145 @@ export default function App() {
     return translations[lang]?.[key] || translations["en"]?.[key] || key;
   };
 
+  // Inactivity check for session security auto-lock (5 mins)
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    
+    let timeoutId;
+    const resetTimer = () => {
+      if (timeoutId) clearTimeout(timeoutId);
+      timeoutId = setTimeout(() => {
+        setIsAuthenticated(false);
+        setShowAuthModal(true);
+        setIsSuccessBadgeVisible(false);
+        speakFeedback("Session expired due to inactivity. Vault locked.");
+      }, 300000); // 5 minutes
+    };
+
+    window.addEventListener('mousemove', resetTimer);
+    window.addEventListener('keydown', resetTimer);
+    window.addEventListener('click', resetTimer);
+
+    resetTimer();
+
+    return () => {
+      if (timeoutId) clearTimeout(timeoutId);
+      window.removeEventListener('mousemove', resetTimer);
+      window.removeEventListener('keydown', resetTimer);
+      window.removeEventListener('click', resetTimer);
+    };
+  }, [isAuthenticated]);
+
+  // Cooldown timer countdown for brute-force prevention
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return;
+    const timer = setInterval(() => {
+      setCooldownSeconds(prev => prev - 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldownSeconds]);
+
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
+
+  // Synchronize Clerk user profile to state when active
+  useEffect(() => {
+    if (isClerkActive && clerkUser) {
+      const email = clerkUser.primaryEmailAddress?.emailAddress || "";
+      const name = clerkUser.fullName || clerkUser.username || email.split("@")[0] || "User";
+      setUserName(name);
+      setUserEmail(email);
+      setIsAuthenticated(true);
+      setShowAuthModal(false);
+    } else if (isClerkActive && !clerkUser) {
+      setIsAuthenticated(false);
+      setShowAuthModal(true);
+    }
+  }, [isClerkActive, clerkUser]);
+
+  // Load Firebase config on mount if saved
+  useEffect(() => {
+    const savedConfigStr = localStorage.getItem("aura_firebase_config");
+    if (savedConfigStr) {
+      try {
+        const config = JSON.parse(savedConfigStr);
+        setFbApiKey(config.apiKey || "");
+        setFbAuthDomain(config.authDomain || "");
+        setFbProjectId(config.projectId || "");
+        setFbAppId(config.appId || "");
+        
+        loadFirebaseSDK().then((firebase) => {
+          if (!firebase.apps.length) {
+            firebase.initializeApp(config);
+          }
+          firebaseAuthRef.current = firebase.auth();
+          setIsFirebaseConnected(true);
+          console.log("AURA: Saved Firebase connected successfully!");
+        }).catch((err) => {
+          console.error("Failed to load Firebase from local storage: ", err);
+        });
+      } catch (e) {
+        console.error("Saved Firebase config parse failure", e);
+      }
+    }
+  }, []);
+
+  const handleSaveFirebaseConfig = (e) => {
+    if (e) e.preventDefault();
+    if (!fbApiKey || !fbAuthDomain || !fbProjectId || !fbAppId) {
+      speakFeedback("Please fill out all Firebase config fields.");
+      return;
+    }
+
+    const config = {
+      apiKey: fbApiKey,
+      authDomain: fbAuthDomain,
+      projectId: fbProjectId,
+      appId: fbAppId
+    };
+
+    speakFeedback("Connecting to Firebase...");
+    loadFirebaseSDK().then((firebase) => {
+      if (firebase.apps.length) {
+        return firebase.app().delete().then(() => {
+          firebase.initializeApp(config);
+          firebaseAuthRef.current = firebase.auth();
+          localStorage.setItem("aura_firebase_config", JSON.stringify(config));
+          setIsFirebaseConnected(true);
+          setShowFirebaseConfigPanel(false);
+          speakFeedback("Firebase connected successfully!");
+        });
+      } else {
+        firebase.initializeApp(config);
+        firebaseAuthRef.current = firebase.auth();
+        localStorage.setItem("aura_firebase_config", JSON.stringify(config));
+        setIsFirebaseConnected(true);
+        setShowFirebaseConfigPanel(false);
+        speakFeedback("Firebase connected successfully!");
+      }
+    }).catch((err) => {
+      console.error(err);
+      speakFeedback("Failed to connect. Please verify configuration keys.");
+    });
+  };
+
+  const handleDisconnectFirebase = () => {
+    localStorage.removeItem("aura_firebase_config");
+    setIsFirebaseConnected(false);
+    setFbApiKey("");
+    setFbAuthDomain("");
+    setFbProjectId("");
+    setFbAppId("");
+    if (window.firebase && window.firebase.apps.length) {
+      window.firebase.app().delete().then(() => {
+        firebaseAuthRef.current = null;
+        speakFeedback("Firebase disconnected. Reverted to secure local sandbox mode.");
+      });
+    } else {
+      speakFeedback("Firebase disconnected.");
+    }
+  };
 
   // Save profile to LocalStorage
   const saveProfile = (customState = {}) => {
@@ -81,6 +296,7 @@ export default function App() {
       fontScale,
       dyslexiaMode,
       voiceNavEnabled,
+      voiceGuidanceEnabled,
       colorFilter,
       autoScrollSpeed,
       isAuthenticated,
@@ -155,6 +371,7 @@ export default function App() {
 
   // Continuous speech commands controller (Voice Navigation scrolling)
   useEffect(() => {
+    lastProcessedIndexRef.current = -1; // Reset processing index sequence on restart
     if (speechRecognitionRef.current) {
       try { speechRecognitionRef.current.stop(); } catch (e) {}
       speechRecognitionRef.current = null;
@@ -172,73 +389,354 @@ export default function App() {
     const recognition = new SpeechRecognition();
     recognition.continuous = true;
     recognition.interimResults = false;
-    recognition.lang = "en-IN";
+    
+    // Dynamically assign speech model language to match portal translation state
+    if (lang === "hi") {
+      recognition.lang = "hi-IN";
+    } else if (lang === "kn") {
+      recognition.lang = "kn-IN";
+    } else {
+      recognition.lang = "en-IN";
+    }
 
     recognition.onresult = (event) => {
-      const lastResultIdx = event.results.length - 1;
-      const cmd = event.results[lastResultIdx][0].transcript.trim().toLowerCase();
+      const resultIdx = event.resultIndex;
+      if (resultIdx <= lastProcessedIndexRef.current) {
+        return; // Deduplicate repeat events fired for the same sentence index
+      }
+      lastProcessedIndexRef.current = resultIdx;
+
+      const cmd = event.results[resultIdx][0].transcript.trim();
       console.log("React Background Voice Command parsed:", cmd);
-      handleVoiceCommand(cmd);
+      setVoiceTranscript(cmd);
+      if (handleVoiceCommandRef.current) {
+        handleVoiceCommandRef.current(cmd);
+      }
     };
 
     recognition.onend = () => {
-      if (voiceNavEnabled) {
-        try { recognition.start(); } catch (e) {}
+      if (voiceNavEnabled && speechRecognitionRef.current === recognition) {
+        // Wait 250ms to let the browser cleanly release the audio resource before restarting
+        setTimeout(() => {
+          if (voiceNavEnabled && speechRecognitionRef.current === recognition) {
+            try {
+              recognition.start();
+              console.log("AURA Background Speech auto-restarted successfully.");
+            } catch (err) {
+              console.warn("Failed to restart speech engine instantly:", err);
+              // Secondary fallback retry after 1 second
+              setTimeout(() => {
+                if (voiceNavEnabled && speechRecognitionRef.current === recognition) {
+                  try {
+                    recognition.start();
+                    console.log("AURA Background Speech recovered and restarted.");
+                  } catch (e) {
+                    console.error("Speech recovery restart failed:", e);
+                  }
+                }
+              }, 1000);
+            }
+          }
+        }, 250);
       }
     };
 
     recognition.onerror = (e) => {
       console.error("Continuous Speech API error", e);
+      if (e.error === "not-allowed") {
+        speakFeedback("Microphone access is blocked. Please unlock microphone permissions in your browser's URL address bar.");
+        setVoiceNavEnabled(false);
+      }
     };
 
     speechRecognitionRef.current = recognition;
+
+    // To satisfy autoplay/mic access media protection policies, we start on user gesture if needed
+    let started = false;
+    const tryStartSpeech = () => {
+      if (started) return;
+      try {
+        recognition.start();
+        started = true;
+        console.log("Continuous speech recognition active.");
+      } catch (err) {
+        console.log("Speech recognition start deferred:", err);
+      }
+    };
+
+    // Attempt instant activation (works if triggered by button click)
     try {
       recognition.start();
+      started = true;
+      console.log("Continuous speech recognition activated directly via click gesture.");
     } catch (e) {
-      console.error("Error starting speech recognition", e);
+      // Fallback: wait for the first document click or keypress
+      document.addEventListener("click", tryStartSpeech, { once: true });
+      document.addEventListener("keydown", tryStartSpeech, { once: true });
     }
 
     return () => {
-      if (speechRecognitionRef.current) {
-        try { speechRecognitionRef.current.stop(); } catch (e) {}
+      document.removeEventListener("click", tryStartSpeech);
+      document.removeEventListener("keydown", tryStartSpeech);
+      if (speechRecognitionRef.current === recognition) {
+        try { recognition.stop(); } catch (e) {}
+        speechRecognitionRef.current = null;
       }
     };
-  }, [voiceNavEnabled]);
+  }, [voiceNavEnabled, lang]);
+
+  const startVoiceEntranceSession = () => {
+    // Stop continuous background micro-threads first to avoid hardware collisions
+    if (speechRecognitionRef.current) {
+      try { speechRecognitionRef.current.stop(); } catch (e) {}
+    }
+    
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      speakFeedback("Web Speech API not supported in this browser.");
+      return;
+    }
+    if (window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
+    
+    setIsListeningForEntrance(true);
+    setVoiceTranscript("");
+    
+    const rec = new SpeechRecognition();
+    rec.continuous = false;
+    rec.interimResults = false;
+    rec.lang = "en-IN";
+
+    rec.onresult = (event) => {
+      const transcript = event.results[0][0].transcript.trim();
+      console.log("AURA Single Session voice command: ", transcript);
+      setVoiceTranscript(transcript);
+      if (handleVoiceCommandRef.current) {
+        handleVoiceCommandRef.current(transcript);
+      }
+    };
+
+    rec.onend = () => {
+      setIsListeningForEntrance(false);
+    };
+
+    rec.onerror = (e) => {
+      console.error("Single Session Voice Error: ", e);
+      setIsListeningForEntrance(false);
+    };
+
+    try {
+      rec.start();
+    } catch (err) {
+      console.error(err);
+      setIsListeningForEntrance(false);
+    }
+  };
+
+  const handleVoiceSubmit = async () => {
+    const mockEvent = { preventDefault: () => {} };
+    await handleCredentialsSubmit(mockEvent);
+  };
 
   const handleVoiceCommand = (text) => {
-    if (text.includes("scroll down") || text.includes("neeche") || text.includes("kelage")) {
-      const panel = document.querySelector(".workspace-panel.active");
-      if (panel) panel.scrollBy({ top: 250, behavior: 'smooth' });
-    } else if (text.includes("scroll up") || text.includes("upar") || text.includes("mele")) {
-      const panel = document.querySelector(".workspace-panel.active");
-      if (panel) panel.scrollBy({ top: -250, behavior: 'smooth' });
-    } else if (text.includes("scroll fast")) {
+    // If not logged in, capture registration/login speech inputs
+    if (!isAuthenticated) {
+      const lower = text.toLowerCase();
+      
+      // Google Account Selector voice control commands
+      if (showGoogleSelector) {
+        if (lower.includes("one") || lower.includes("1") || lower.includes("first")) {
+          if (googleAccounts[0]) selectGoogleAccount(googleAccounts[0]);
+          return;
+        }
+        if (lower.includes("two") || lower.includes("2") || lower.includes("second")) {
+          if (googleAccounts[1]) selectGoogleAccount(googleAccounts[1]);
+          return;
+        }
+        if (lower.includes("three") || lower.includes("3") || lower.includes("third")) {
+          if (googleAccounts[2]) selectGoogleAccount(googleAccounts[2]);
+          return;
+        }
+        if (lower.includes("cancel") || lower.includes("close") || lower.includes("back")) {
+          setShowGoogleSelector(false);
+          speakFeedback("Google selector closed.");
+          return;
+        }
+        return; // Capture speech and do not process further when selector is open
+      }
+
+      const isDictating = lower.includes("dictate") || lower.includes("email") || lower.includes("name") || lower.includes("password");
+      
+      if (!isDictating && (
+        lower.includes("google") || 
+        lower.includes("gmail") || 
+        lower.includes("sign in") || 
+        lower.includes("login") || 
+        lower.includes("unlock")
+      )) {
+        handleGoogleLogin();
+        return;
+      }
+      if (lower.includes("switch to register") || lower.includes("sign up") || lower.includes("register profile")) {
+        setAuthMode("register");
+        setAuthError("");
+        speakFeedback("Switched to Registration form. Dictate your name, email, and password passcode.");
+        return;
+      }
+      if (lower.includes("switch to login") || lower.includes("sign in") || lower.includes("unlock")) {
+        setAuthMode("signin");
+        setAuthError("");
+        speakFeedback("Switched to Login form. Dictate email and password.");
+        return;
+      }
+      if (lower.includes("dictate name")) {
+        const val = lower.replace("dictate name", "").trim();
+        setAuthName(val);
+        speakFeedback(`Name set to ${val}`);
+        return;
+      }
+      if (lower.includes("dictate email")) {
+        let val = lower.replace("dictate email", "").trim().replace(/\s+at\s+/g, "@").replace(/\s+/g, "");
+        setAuthEmail(val);
+        speakFeedback(`Email set to ${val}`);
+        return;
+      }
+      if (lower.includes("dictate password") || lower.includes("dictate key")) {
+        const val = lower.replace("dictate password", "").replace("dictate key", "").trim().replace(/\s+/g, "");
+        setAuthPassword(val);
+        if (authMode === "register") {
+          setAuthConfirmPassword(val);
+        }
+        speakFeedback("Password entered.");
+        return;
+      }
+      if (lower.includes("submit") || lower.includes("login") || lower.includes("register") || lower.includes("unlock portal")) {
+        handleVoiceSubmit();
+        return;
+      }
+      return; // Do not parse other panel commands before login
+    }
+
+    const lower = text.toLowerCase();
+
+    // 1. Menu control via speech command
+    if (lower.includes("open menu") || lower.includes("show menu") || lower.includes("hamburger")) {
+      window.dispatchEvent(new CustomEvent("auraSetMobileMenu", { detail: true }));
+      speakFeedback("Navigation menu opened.");
+      return;
+    } else if (lower.includes("close menu") || lower.includes("hide menu")) {
+      window.dispatchEvent(new CustomEvent("auraSetMobileMenu", { detail: false }));
+      speakFeedback("Navigation menu closed.");
+      return;
+    }
+
+    // 2. Scrolling (supporting dropdown menu scrolling if open)
+    const isScrollUp = 
+      lower.includes("scroll up") || 
+      lower.includes("scrollup") || 
+      lower.includes("scroll-up") || 
+      lower.includes("scrolling up") || 
+      lower.includes("go up") || 
+      lower.includes("up") || 
+      lower.includes("top") || 
+      lower.includes("upar") || 
+      lower.includes("ऊपर") || 
+      lower.includes("mele") || 
+      lower.includes("ಮೇಲೆ");
+
+    const isScrollDown = 
+      lower.includes("scroll down") || 
+      lower.includes("scrolldown") || 
+      lower.includes("scroll-down") || 
+      lower.includes("scrolling down") || 
+      lower.includes("go down") || 
+      lower.includes("down") || 
+      lower.includes("neeche") || 
+      lower.includes("नीचे") || 
+      lower.includes("kelage") || 
+      lower.includes("ಕೆಳಗೆ");
+
+    const performScroll = (offset) => {
+      // Direct scrollTop coordinates writing to cleanly bypass browser CSS smooth scroll queues
+      
+      // 1. Accessibility drawer (if open)
+      const drawer = document.querySelector(".drawer-body");
+      if (drawer) {
+        drawer.scrollTop += offset;
+        return;
+      }
+
+      // 2. Auth settings modal card (if open)
+      const modal = document.querySelector(".auth-single-card");
+      if (modal) {
+        modal.scrollTop += offset;
+        return;
+      }
+
+      // 3. Document Reader text output pane (if visible)
+      const simplifiedPane = document.querySelector(".simplified-display-pane");
+      if (simplifiedPane) {
+        simplifiedPane.scrollTop += offset;
+      }
+
+      // 4. Main active workspace panel content
+      const activePanel = document.querySelector(".workspace-panel.active");
+      if (activePanel) {
+        activePanel.scrollTop += offset;
+      }
+
+      // 5. Fallback window document scrolling
+      try {
+        window.scrollBy(0, offset);
+        document.documentElement.scrollTop += offset;
+        document.body.scrollTop += offset;
+      } catch (err) {
+        console.warn("Fallback scrolling error:", err);
+      }
+    };
+
+    console.log("AURA parsed speech command: ", lower);
+
+    if (isScrollUp) {
+      performScroll(-300);
+      // Removed speakFeedback to prevent microphone feedback loop
+    } else if (isScrollDown) {
+      performScroll(300);
+      // Removed speakFeedback to prevent microphone feedback loop
+    } else if (lower.includes("scroll fast")) {
       setAutoScrollSpeed("fast");
-    } else if (text.includes("scroll slow")) {
+    } else if (lower.includes("scroll slow")) {
       setAutoScrollSpeed("slow");
-    } else if (text.includes("stop scroll")) {
+    } else if (lower.includes("stop scroll")) {
       setAutoScrollSpeed("none");
-    } else if (text.includes("open reader") || text.includes("document reader")) {
+    } 
+    
+    // 3. Selection of navigation elements
+    else if (lower.includes("reader") || lower.includes("document")) {
       handlePanelSwitch("panel-reader");
-    } else if (text.includes("open voice") || text.includes("voice suite")) {
+    } else if (lower.includes("voice") || lower.includes("assistant")) {
       handlePanelSwitch("panel-voice");
-    } else if (text.includes("open map") || text.includes("inclusion map")) {
+    } else if (lower.includes("map") || lower.includes("inclusion")) {
       handlePanelSwitch("panel-map");
-    } else if (text.includes("open simulator") || text.includes("simulators")) {
+    } else if (lower.includes("simulator") || lower.includes("simulators")) {
       handlePanelSwitch("panel-simulators");
-    } else if (text.includes("open game") || text.includes("play cricket")) {
+    } else if (lower.includes("game") || lower.includes("cricket") || lower.includes("play")) {
       handlePanelSwitch("panel-game");
-    } else if (text.includes("open dashboard") || text.includes("go home")) {
+    } else if (lower.includes("dashboard") || lower.includes("home")) {
       handlePanelSwitch("panel-dashboard");
     }
   };
+
+  // Sync handleVoiceCommand to reference pointer to avoid React stale closures
+  handleVoiceCommandRef.current = handleVoiceCommand;
 
   // Save profile to LocalStorage automatically whenever preferences change
   useEffect(() => {
     if (isAuthenticated) {
       saveProfile();
     }
-  }, [fontScale, dyslexiaMode, voiceNavEnabled, colorFilter, autoScrollSpeed, lang, userName, userEmail, isDarkMode]);
+  }, [fontScale, dyslexiaMode, voiceNavEnabled, voiceGuidanceEnabled, colorFilter, autoScrollSpeed, lang, userName, userEmail, isDarkMode]);
 
   // Text-To-Speech alert feedback
   const speakFeedback = (text) => {
@@ -264,12 +762,13 @@ export default function App() {
     setActivePanel(panelId);
 
     let title = "Dashboard";
+    if (panelId === "panel-explore") title = "Explore";
     if (panelId === "panel-reader") title = "Document Reader";
     if (panelId === "panel-voice") title = "Voice Suite";
     if (panelId === "panel-map") title = "Inclusion Map";
     if (panelId === "panel-simulators") title = "Simulators";
     if (panelId === "panel-game") title = "Gully Cricket Game";
-    speakFeedback(title);
+    // Disabled panel switch speakFeedback to prevent loop triggers
   };
 
   // Chat message send loop & parser
@@ -353,34 +852,432 @@ export default function App() {
     return "Instruction received, Captain. Diagnostic indexes normal. You can dictate 'make text bigger', 'open reader', or 'open game' to proceed.";
   };
 
-  // Auth logins
-  const handleCredentialsSubmit = (e) => {
-    e.preventDefault();
-    const mockName = authEmail.split("@")[0];
-    const computedName = mockName.charAt(0).toUpperCase() + mockName.slice(1);
+  // Dynamic Password Strength Meter helper
+  const getPasswordStrength = (pwd) => {
+    if (!pwd) return { score: 0, label: "", color: "transparent" };
+    if (pwd.length < 6) return { score: 1, label: "Weak (Min 6 chars)", color: "#ef4444" };
+    const hasLetter = /[a-zA-Z]/.test(pwd);
+    const hasNumber = /[0-9]/.test(pwd);
+    const hasSpecial = /[^a-zA-Z0-9]/.test(pwd);
     
-    setUserName(computedName);
-    setUserEmail(authEmail);
-    setIsSuccessBadgeVisible(true);
-    speakFeedback(`Authentication successful. Welcome ${computedName}`);
+    if (hasLetter && hasNumber && hasSpecial && pwd.length >= 8) {
+      return { score: 3, label: "Strong & Secure", color: "var(--neon-green)" };
+    }
+    return { score: 2, label: "Medium (Add numbers/symbols)", color: "#f97316" };
+  };
+
+  // Auth logins
+  const handleCredentialsSubmit = async (e) => {
+    e.preventDefault();
+    setAuthError("");
+
+    if (cooldownSeconds > 0) {
+      setAuthError(`Gateway locked due to multiple failures. Try again in ${cooldownSeconds} seconds.`);
+      return;
+    }
+
+    // IF FIREBASE IS ACTIVE
+    if (isFirebaseConnected && firebaseAuthRef.current) {
+      if (authMode === "register") {
+        if (authPassword !== authConfirmPassword) {
+          setAuthError("Passwords do not match.");
+          speakFeedback("Passwords do not match.");
+          return;
+        }
+        try {
+          speakFeedback("Registering secure database profile...");
+          const userCredential = await firebaseAuthRef.current.createUserWithEmailAndPassword(authEmail, authPassword);
+          const user = userCredential.user;
+          await user.updateProfile({ displayName: authName });
+          
+          setUserName(authName || authEmail.split("@")[0]);
+          setUserEmail(authEmail);
+          setIsAuthenticated(true);
+          setShowAuthModal(false);
+          speakFeedback(`Database profile established. Welcome ${authName}!`);
+        } catch (err) {
+          console.error(err);
+          setAuthError(err.message);
+          speakFeedback("Registration failed.");
+        }
+      } else {
+        try {
+          speakFeedback("Decrypting database vault session...");
+          const userCredential = await firebaseAuthRef.current.signInWithEmailAndPassword(authEmail, authPassword);
+          const user = userCredential.user;
+          
+          setUserName(user.displayName || user.email.split("@")[0]);
+          setUserEmail(user.email);
+          setIsAuthenticated(true);
+          setShowAuthModal(false);
+          speakFeedback(`Credentials verified. Welcome back ${user.displayName || user.email}!`);
+        } catch (err) {
+          console.error(err);
+          setAuthError(err.message);
+          speakFeedback("Decryption failed.");
+        }
+      }
+      return;
+    }
+
+    if (authMode === "register") {
+      if (authPassword !== authConfirmPassword) {
+        setAuthError("Passwords do not match.");
+        speakFeedback("Passwords do not match.");
+        return;
+      }
+
+      const strength = getPasswordStrength(authPassword);
+      if (strength.score < 2) {
+        setAuthError("Please create a more secure password (minimum 6 characters with letters and numbers).");
+        speakFeedback("Please create a more secure password.");
+        return;
+      }
+
+      try {
+        // Load existing vaults database mapping
+        const vaultsStr = localStorage.getItem("aura_secure_vaults");
+        const vaults = vaultsStr ? JSON.parse(vaultsStr) : {};
+        
+        let isAlreadyRegistered = !!vaults[authEmail.toLowerCase()];
+        
+        // Check legacy key
+        if (!isAlreadyRegistered) {
+          const storedLegacy = localStorage.getItem("aura_secure_vault");
+          if (storedLegacy) {
+            const parsedLegacy = JSON.parse(storedLegacy);
+            if (parsedLegacy.email?.toLowerCase() === authEmail.toLowerCase()) {
+              isAlreadyRegistered = true;
+            }
+          }
+        }
+
+        if (isAlreadyRegistered) {
+          setAuthError("Warning: This email address is already registered. Please sign in instead.");
+          speakFeedback("Warning. This email address is already registered. Please sign in.");
+          return;
+        }
+
+        const saltBytes = generateRandomBytes(16);
+        const saltHex = bytesToHex(saltBytes);
+        const verifierHash = await hashPassword(authPassword, saltHex);
+
+        const payload = {
+          userName: authName || authEmail.split("@")[0],
+          userEmail: authEmail,
+          lang: lang,
+          fontScale: fontScale,
+          dyslexiaMode: dyslexiaMode,
+          voiceNavEnabled: voiceNavEnabled,
+          voiceGuidanceEnabled: voiceGuidanceEnabled,
+          colorFilter: colorFilter,
+          autoScrollSpeed: autoScrollSpeed,
+          isDarkMode: isDarkMode
+        };
+
+        const { ciphertext, iv } = await encryptPayload(payload, authPassword, saltHex);
+        const vault = {
+          email: authEmail,
+          salt: saltHex,
+          verifierHash,
+          iv,
+          ciphertext
+        };
+
+        // Save inside database mapping
+        vaults[authEmail.toLowerCase()] = vault;
+        localStorage.setItem("aura_secure_vaults", JSON.stringify(vaults));
+        
+        // For legacy single vault fallback compatibility
+        localStorage.setItem("aura_secure_vault", JSON.stringify(vault));
+        
+        setUserName(payload.userName);
+        setUserEmail(payload.userEmail);
+        setIsAuthenticated(true);
+        setShowAuthModal(false);
+        speakFeedback(`Registration successful. Welcome ${payload.userName}`);
+      } catch (err) {
+        console.error(err);
+        setAuthError("Error setting up secure vault profile.");
+      }
+    } else {
+      // Sign In mode
+      const vaultsStr = localStorage.getItem("aura_secure_vaults");
+      const vaults = vaultsStr ? JSON.parse(vaultsStr) : {};
+      let vault = vaults[authEmail.toLowerCase()];
+      
+      // Fallback lookup to legacy single secure vault profile key
+      if (!vault) {
+        const storedVaultStr = localStorage.getItem("aura_secure_vault");
+        if (storedVaultStr) {
+          const parsedLegacy = JSON.parse(storedVaultStr);
+          if (parsedLegacy.email?.toLowerCase() === authEmail.toLowerCase()) {
+            vault = parsedLegacy;
+          }
+        }
+      }
+
+      if (!vault) {
+        setAuthError("No secure profile found for this email. Please register first.");
+        speakFeedback("No secure profile found for this email. Please register.");
+        return;
+      }
+
+      try {
+        const enteredHash = await hashPassword(authPassword, vault.salt);
+
+        if (enteredHash !== vault.verifierHash) {
+          const nextFailedCount = failedAttempts + 1;
+          if (nextFailedCount >= 3) {
+            setCooldownSeconds(30);
+            setFailedAttempts(0);
+            setAuthError("Too many failed attempts. Security lockout active for 30 seconds.");
+            speakFeedback("Too many failed attempts. Security lockout active.");
+          } else {
+            setFailedAttempts(nextFailedCount);
+            setAuthError(`Access Denied: Invalid credentials. (${3 - nextFailedCount} attempts remaining)`);
+            speakFeedback(`Access Denied. Invalid credentials. ${3 - nextFailedCount} attempts remaining.`);
+          }
+          return;
+        }
+
+        setFailedAttempts(0);
+        const decrypted = await decryptPayload(vault.ciphertext, vault.iv, authPassword, vault.salt);
+        
+        // Preserve active voice assistant selections toggled during portal entrance authentication
+        const finalVoiceNav = voiceNavEnabled;
+        const finalVoiceGuidance = voiceGuidanceEnabled;
+
+        // Auto-save selections to vault database if they differ from decrypted values
+        if (decrypted.voiceNavEnabled !== finalVoiceNav || decrypted.voiceGuidanceEnabled !== finalVoiceGuidance) {
+          decrypted.voiceNavEnabled = finalVoiceNav;
+          decrypted.voiceGuidanceEnabled = finalVoiceGuidance;
+          try {
+            const { ciphertext, iv } = await encryptPayload(decrypted, authPassword, vault.salt);
+            const updatedVault = {
+              ...vault,
+              iv,
+              ciphertext
+            };
+            vaults[authEmail.toLowerCase()] = updatedVault;
+            localStorage.setItem("aura_secure_vaults", JSON.stringify(vaults));
+            localStorage.setItem("aura_secure_vault", JSON.stringify(updatedVault));
+          } catch (e) {
+            console.error("Failed to sync login preferences to vault:", e);
+          }
+        }
+
+        setUserName(decrypted.userName);
+        setUserEmail(decrypted.userEmail);
+        setLang(decrypted.lang);
+        setFontScale(decrypted.fontScale);
+        setDyslexiaMode(decrypted.dyslexiaMode);
+        setVoiceNavEnabled(finalVoiceNav);
+        setVoiceGuidanceEnabled(finalVoiceGuidance);
+        setColorFilter(decrypted.colorFilter);
+        setAutoScrollSpeed(decrypted.autoScrollSpeed);
+        setIsDarkMode(decrypted.isDarkMode);
+
+        setIsAuthenticated(true);
+        setShowAuthModal(false);
+        speakFeedback(`Access granted. Welcome back ${decrypted.userName}`);
+      } catch (err) {
+        console.error(err);
+        setAuthError("Decryption failed. Vault key invalid.");
+        speakFeedback("Decryption failed.");
+      }
+    }
+  };
+
+  const handleVerifyResetEmail = (e) => {
+    e.preventDefault();
+    setAuthError("");
+    setResetSuccessMessage("");
+
+    if (!resetEmail) {
+      setAuthError("Please enter your email address.");
+      return;
+    }
+
+    const vaultsStr = localStorage.getItem("aura_secure_vaults");
+    const vaults = vaultsStr ? JSON.parse(vaultsStr) : {};
+    let exists = !!vaults[resetEmail.toLowerCase()];
+
+    // Legacy fallback check
+    if (!exists) {
+      const storedLegacy = localStorage.getItem("aura_secure_vault");
+      if (storedLegacy) {
+        const parsedLegacy = JSON.parse(storedLegacy);
+        if (parsedLegacy.email?.toLowerCase() === resetEmail.toLowerCase()) {
+          exists = true;
+        }
+      }
+    }
+
+    if (!exists) {
+      setAuthError("This email address is not registered.");
+      speakFeedback("This email address is not registered.");
+      return;
+    }
+
+    setResetStep(2);
+    speakFeedback("Account email verified. Please input your new password below.");
+  };
+
+  const handleForgotPasswordSubmit = async (e) => {
+    e.preventDefault();
+    setAuthError("");
+    setResetSuccessMessage("");
+
+    if (!resetEmail || !newResetPassword) {
+      setAuthError("Please fill in all reset fields.");
+      return;
+    }
+
+    const strength = getPasswordStrength(newResetPassword);
+    if (strength.score < 2) {
+      setAuthError("Please create a more secure password.");
+      return;
+    }
+
+    const vaultsStr = localStorage.getItem("aura_secure_vaults");
+    const vaults = vaultsStr ? JSON.parse(vaultsStr) : {};
+    
+    // Check if vault exists (can be mapping or legacy key)
+    let vault = vaults[resetEmail.toLowerCase()];
+    if (!vault) {
+      const storedLegacy = localStorage.getItem("aura_secure_vault");
+      if (storedLegacy) {
+        const parsed = JSON.parse(storedLegacy);
+        if (parsed.email?.toLowerCase() === resetEmail.toLowerCase()) {
+          vault = parsed;
+        }
+      }
+    }
+
+    if (!vault) {
+      setAuthError("This email address is not registered.");
+      speakFeedback("Email address not registered.");
+      return;
+    }
+
+    try {
+      const saltBytes = generateRandomBytes(16);
+      const saltHex = bytesToHex(saltBytes);
+      const verifierHash = await hashPassword(newResetPassword, saltHex);
+
+      // Set up fresh default profile state encrypted with new password
+      const payload = {
+        userName: resetEmail.split("@")[0],
+        userEmail: resetEmail,
+        lang: 'en',
+        fontScale: 100,
+        dyslexiaMode: false,
+        voiceNavEnabled: false,
+        voiceGuidanceEnabled: false,
+        colorFilter: 'none',
+        autoScrollSpeed: 'none',
+        isDarkMode: true
+      };
+
+      const { ciphertext, iv } = await encryptPayload(payload, newResetPassword, saltHex);
+      const newVault = {
+        email: resetEmail,
+        salt: saltHex,
+        verifierHash,
+        iv,
+        ciphertext
+      };
+
+      vaults[resetEmail.toLowerCase()] = newVault;
+      localStorage.setItem("aura_secure_vaults", JSON.stringify(vaults));
+      localStorage.setItem("aura_secure_vault", JSON.stringify(newVault));
+
+      setResetSuccessMessage("Password reset successfully! Log in with your new passcode.");
+      speakFeedback("Password reset completed successfully.");
+      setNewResetPassword("");
+    } catch (err) {
+      console.error(err);
+      setAuthError("Password reset failed.");
+    }
   };
 
   const handleGoogleLogin = () => {
+    // If Firebase real database is connected, open dynamic popup auth
+    if (isFirebaseConnected && firebaseAuthRef.current) {
+      speakFeedback("Initializing secure Google OAuth popup window...");
+      const provider = new window.firebase.auth.GoogleAuthProvider();
+      firebaseAuthRef.current.signInWithPopup(provider)
+        .then((result) => {
+          const user = result.user;
+          setUserName(user.displayName || "Google User");
+          setUserEmail(user.email);
+          setIsAuthenticated(true);
+          setShowAuthModal(false);
+          
+          // Save session
+          const stateToSave = {
+            userName: user.displayName || "Google User",
+            userEmail: user.email,
+            lang,
+            fontScale,
+            dyslexiaMode,
+            voiceNavEnabled,
+            voiceGuidanceEnabled,
+            colorFilter,
+            autoScrollSpeed,
+            isAuthenticated: true,
+            isDarkMode
+          };
+          localStorage.setItem("aura_react_profile", JSON.stringify(stateToSave));
+          speakFeedback(`Google verification completed. Welcome ${user.displayName}!`);
+        })
+        .catch((err) => {
+          console.error(err);
+          setAuthError(err.message);
+          speakFeedback("Google login cancelled or failed.");
+        });
+      return;
+    }
+
+    // Mock Google authentication fallback from team updates
     setUserName("Guest User");
     setUserEmail("guest@codefury.com");
     setIsSuccessBadgeVisible(true);
     speakFeedback("Authenticated via Google. Welcome Guest!");
-  };
-
-  const handleSaveProfile = () => {
+    
+    // Auto-login sandbox session
     setIsAuthenticated(true);
     setShowAuthModal(false);
-    saveProfile({
-      userName,
-      userEmail,
-      isAuthenticated: true
-    });
-    speakFeedback("Accessibility Profile applied successfully.");
+
+    // Save session
+    const stateToSave = {
+      userName: "Guest User",
+      userEmail: "guest@codefury.com",
+      lang,
+      fontScale,
+      dyslexiaMode,
+      voiceNavEnabled,
+      voiceGuidanceEnabled,
+      colorFilter,
+      autoScrollSpeed,
+      isAuthenticated: true,
+      isDarkMode
+    };
+    localStorage.setItem("aura_react_profile", JSON.stringify(stateToSave));
+  };
+
+  const handleLogout = () => {
+    if (isClerkActive && clerkSignOut) {
+      clerkSignOut();
+      return;
+    }
+    setIsAuthenticated(false);
+    setShowAuthModal(true);
+    setAuthMode("signin");
+    setAuthPassword("");
+    setAuthConfirmPassword("");
+    speakFeedback("Logged out successfully. Secure vault locked.");
   };
 
   return (
@@ -408,124 +1305,534 @@ export default function App() {
       {/* Gateway auth overlay dialog */}
       {showAuthModal && (
         <div className="modal-overlay">
-          <div className="auth-card">
-            <div className="auth-header">
-              <i className="fa-solid fa-lock logo-icon text-accent" style={{ color: 'var(--neon-cyan)', filter: 'drop-shadow(0 0 5px var(--neon-cyan))' }}></i>
-              <h2>AURA Gateway</h2>
-              <p>{t("txt-modal-subtitle")}</p>
-            </div>
+          <div style={{
+            width: '100%',
+            maxWidth: '400px',
+            padding: '36px 30px',
+            background: 'rgba(15, 17, 28, 0.98)',
+            border: '1.5px solid rgba(255, 255, 255, 0.08)',
+            borderRadius: '16px',
+            boxShadow: '0 20px 45px rgba(0, 0, 0, 0.4), 0 0 20px rgba(0, 240, 255, 0.05)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '20px',
+            position: 'relative'
+          }} className="auth-single-card">
             
-            <div className="auth-body">
-              {!isSuccessBadgeVisible ? (
-                <>
-                  <form onSubmit={handleCredentialsSubmit} className="credentials-form">
-                    <input 
-                      type="email" 
-                      placeholder="Email Address" 
-                      value={authEmail} 
-                      onChange={(e) => setAuthEmail(e.target.value)} 
-                      required 
-                    />
-                    <input 
-                      type="password" 
-                      placeholder="Password" 
-                      value={authPassword} 
-                      onChange={(e) => setAuthPassword(e.target.value)} 
-                      required 
-                    />
-                    <button type="submit" className="primary-btn w-full">{t("txt-sign-in-btn") || "Sign In"}</button>
-                  </form>
-                  <div style={{ textAlign: 'center', margin: '6px 0', fontSize: '0.75rem', fontWeight: 'bold', color: 'var(--text-secondary)' }}>OR</div>
-                  <button type="button" onClick={handleGoogleLogin} className="google-btn">
-                    <img src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" alt="Google" />
-                    <span>{t("txt-google-btn")}</span>
-                  </button>
-                </>
-              ) : (
-                <div className="success-badge">
-                  <i className="fa-solid fa-circle-check"></i>
-                  <span>{t("txt-auth-success")} ({userName})</span>
-                </div>
-              )}
-
-              <hr style={{ border: 'none', borderTop: '1px solid rgba(255,255,255,0.1)', margin: '10px 0' }} />
-
-              <h3><i className="fa-solid fa-user-gear" style={{ color: 'var(--neon-cyan)' }}></i> {t("txt-setup-title")}</h3>
-              
-              <div className="profile-options">
-                <div className="profile-group">
-                  <label>Full Name</label>
-                  <input type="text" value={userName} onChange={(e) => setUserName(e.target.value)} />
-                </div>
-                <div className="profile-group">
-                  <label>Email Address</label>
-                  <input type="email" value={userEmail} onChange={(e) => setUserEmail(e.target.value)} />
-                </div>
-                <div className="profile-group">
-                  <label>Default Language</label>
-                  <select value={lang} onChange={(e) => setLang(e.target.value)}>
-                    <option value="en">English</option>
-                    <option value="hi">Hindi (हिन्दी)</option>
-                    <option value="kn">Kannada (ಕನ್ನಡ)</option>
-                  </select>
-                </div>
-
-                <hr style={{ border: 'none', borderTop: '1px dashed rgba(255,255,255,0.1)', margin: '6px 0' }} />
-
-                <div className="profile-group">
-                  <label>{t("lbl-font-scale")}: {fontScale}%</label>
-                  <input type="range" min="100" max="180" step="10" value={fontScale} onChange={(e) => setFontScale(parseInt(e.target.value))} />
-                </div>
-
-                <div className="profile-group switch-group" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <label><strong>{t("lbl-dyslexia-title")}</strong></label>
-                  <label className="switch">
-                    <input type="checkbox" checked={dyslexiaMode} onChange={(e) => setDyslexiaMode(e.target.checked)} />
-                    <span className="slider"></span>
-                  </label>
-                </div>
-
-                <div className="profile-group switch-group" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <label><strong>{t("lbl-voice-nav-title")}</strong></label>
-                  <label className="switch">
-                    <input type="checkbox" checked={voiceNavEnabled} onChange={(e) => setVoiceNavEnabled(e.target.checked)} />
-                    <span className="slider"></span>
-                  </label>
-                </div>
-
-                <div className="profile-group">
-                  <label>{t("lbl-color-filter")}</label>
-                  <select value={colorFilter} onChange={(e) => setColorFilter(e.target.value)}>
-                    <option value="none">{t("opt-filter-none")}</option>
-                    <option value="protanopia">{t("opt-filter-protan")}</option>
-                    <option value="deuteranopia">{t("opt-filter-deuteran")}</option>
-                    <option value="tritanopia">{t("opt-filter-tritan")}</option>
-                    <option value="achromatopsia">{t("opt-filter-achro")}</option>
-                  </select>
-                </div>
-
-                <div className="profile-group">
-                  <label>{t("lbl-auto-scroll")}</label>
-                  <select value={autoScrollSpeed} onChange={(e) => setAutoScrollSpeed(e.target.value)}>
-                    <option value="none">{t("opt-scroll-none")}</option>
-                    <option value="slow">{t("opt-scroll-slow")}</option>
-                    <option value="medium">{t("opt-scroll-med")}</option>
-                    <option value="fast">{t("opt-scroll-fast")}</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            <div className="auth-footer">
+            {/* Corner Close X Button - Only accessible if already logged in */}
+            {isAuthenticated && (
               <button 
                 type="button" 
-                onClick={handleSaveProfile} 
-                className="primary-btn" 
-                disabled={!isSuccessBadgeVisible}
+                onClick={() => setShowAuthModal(false)} 
+                style={{
+                  position: 'absolute',
+                  right: '18px',
+                  top: '18px',
+                  background: 'none',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: '1.25rem',
+                  zIndex: 15,
+                  color: isDarkMode ? '#94a3b8' : '#475569'
+                }}
+                className="auth-modal-close-x"
+                title="Close Panel"
               >
-                {t("txt-enter-btn")}
+                <i className="fa-solid fa-xmark"></i>
               </button>
-            </div>
+            )}
+
+            {!isAuthenticated ? (
+              <>
+                {/* Logo and Titles */}
+                <div style={{ textAlign: 'center' }}>
+                  <h2 style={{ fontSize: '1.6rem', fontWeight: '800', letterSpacing: '1px', color: '#ffffff', marginBottom: '4px', background: 'linear-gradient(90deg, #00f0ff 0%, #ff007f 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
+                    AURA SUITE
+                  </h2>
+                  <p style={{ fontSize: '0.74rem', color: '#94a3b8' }}>
+                    {authMode === "signin" 
+                      ? "Sign in to access your secure portal session." 
+                      : "Create your secure portal session credentials."
+                    }
+                  </p>
+                </div>
+
+                {/* Accessibility Voice Toggles on Login Page */}
+                <div style={{
+                  display: 'flex',
+                  justifyContent: 'center',
+                  gap: '12px',
+                  margin: '4px 0',
+                  padding: '8px',
+                  background: 'rgba(255, 255, 255, 0.02)',
+                  border: '1.5px solid rgba(255, 255, 255, 0.05)',
+                  borderRadius: '10px'
+                }}>
+                  {/* Voice Scrolling Toggler (Microphone) */}
+                  <button 
+                    type="button"
+                    onClick={() => {
+                      const nextVal = !voiceNavEnabled;
+                      setVoiceNavEnabled(nextVal);
+                      speakFeedback(nextVal ? "Voice navigation activated." : "Voice navigation deactivated.");
+                    }}
+                    style={{
+                      flex: 1,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '8px',
+                      padding: '8px',
+                      borderRadius: '6px',
+                      border: `1px solid ${voiceNavEnabled ? 'var(--neon-green)' : 'rgba(255,255,255,0.08)'}`,
+                      background: voiceNavEnabled ? 'rgba(57, 255, 20, 0.05)' : 'rgba(0,0,0,0.15)',
+                      color: voiceNavEnabled ? 'var(--neon-green)' : '#94a3b8',
+                      fontSize: '0.72rem',
+                      fontWeight: 'bold',
+                      cursor: 'pointer',
+                      boxShadow: voiceNavEnabled ? '0 0 8px rgba(57, 255, 20, 0.15)' : 'none',
+                      transition: 'all 0.2s ease'
+                    }}
+                  >
+                    <i className="fa-solid fa-microphone"></i>
+                    Voice Nav
+                  </button>
+
+                  {/* Voice Guidance Toggler (Speaker) */}
+                  <button 
+                    type="button"
+                    onClick={() => {
+                      const nextVal = !voiceGuidanceEnabled;
+                      setVoiceGuidanceEnabled(nextVal);
+                      speakFeedback(nextVal ? "Voice guidance activated." : "Voice guidance deactivated.");
+                    }}
+                    style={{
+                      flex: 1,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '8px',
+                      padding: '8px',
+                      borderRadius: '6px',
+                      border: `1px solid ${voiceGuidanceEnabled ? 'var(--neon-magenta)' : 'rgba(255,255,255,0.08)'}`,
+                      background: voiceGuidanceEnabled ? 'rgba(255, 0, 127, 0.05)' : 'rgba(0,0,0,0.15)',
+                      color: voiceGuidanceEnabled ? 'var(--neon-magenta)' : '#94a3b8',
+                      fontSize: '0.72rem',
+                      fontWeight: 'bold',
+                      cursor: 'pointer',
+                      boxShadow: voiceGuidanceEnabled ? '0 0 8px rgba(255, 0, 127, 0.15)' : 'none',
+                      transition: 'all 0.2s ease'
+                    }}
+                  >
+                    <i className="fa-solid fa-volume-high"></i>
+                    Voice Guide
+                  </button>
+                </div>
+
+                 {authForgotPasswordMode ? (
+                  // Reset Password Layout Card Content
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', width: '100%' }}>
+                    <div style={{ textAlign: 'center' }}>
+                      <h2 style={{ fontSize: '1.4rem', fontWeight: '800', color: '#ffffff', marginBottom: '4px', background: 'linear-gradient(90deg, #00f0ff 0%, #ff007f 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
+                        RESET PASSCODE
+                      </h2>
+                      <p style={{ fontSize: '0.74rem', color: '#94a3b8' }}>
+                        {resetStep === 1 
+                          ? "Verify your registered email address."
+                          : "Enter your new access passcode."
+                        }
+                      </p>
+                    </div>
+
+                    {authError && (
+                      <div style={{ padding: '8px 10px', background: 'rgba(239, 68, 68, 0.08)', border: '1.5px solid #ef4444', color: '#ef4444', borderRadius: '10px', fontSize: '0.72rem', fontWeight: 'bold', textAlign: 'center' }}>
+                        <i className="fa-solid fa-circle-exclamation" style={{ marginRight: '6px' }}></i> {authError}
+                      </div>
+                    )}
+
+                    {resetSuccessMessage && (
+                      <div style={{ padding: '8px 10px', background: 'rgba(57, 255, 20, 0.08)', border: '1.5px solid var(--neon-green)', color: 'var(--neon-green)', borderRadius: '10px', fontSize: '0.72rem', fontWeight: 'bold', textAlign: 'center' }}>
+                        <i className="fa-solid fa-circle-check" style={{ marginRight: '6px' }}></i> {resetSuccessMessage}
+                      </div>
+                    )}
+
+                    {resetStep === 1 ? (
+                      <form onSubmit={handleVerifyResetEmail} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                        <div className="auth-input-wrapper">
+                          <i className="fa-solid fa-envelope"></i>
+                          <input 
+                            type="email" 
+                            placeholder="Email Address" 
+                            value={resetEmail} 
+                            onChange={(e) => setResetEmail(e.target.value)} 
+                            required 
+                          />
+                        </div>
+                        
+                        <button 
+                          type="submit" 
+                          className="primary-btn w-full" 
+                          style={{ marginTop: '4px', padding: '11px', fontSize: '0.8rem', background: 'linear-gradient(90deg, var(--neon-cyan) 0%, var(--neon-magenta) 100%)', color: '#ffffff', border: 'none', borderRadius: '10px', fontWeight: 'bold', cursor: 'pointer' }}
+                        >
+                          VERIFY ACCOUNT EMAIL
+                        </button>
+
+                        <button 
+                          type="button" 
+                          onClick={() => { setAuthForgotPasswordMode(false); setAuthError(""); setResetSuccessMessage(""); setResetStep(1); }}
+                          className="secondary-btn w-full"
+                          style={{ padding: '10px', fontSize: '0.76rem', borderRadius: '10px', background: 'rgba(255,255,255,0.01)', border: '1px solid rgba(255,255,255,0.08)', color: '#ffffff', cursor: 'pointer' }}
+                        >
+                          Back to Log In
+                        </button>
+                      </form>
+                    ) : (
+                      <form onSubmit={handleForgotPasswordSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                        <div className="auth-input-wrapper" style={{ opacity: 0.7 }}>
+                          <i className="fa-solid fa-envelope"></i>
+                          <input 
+                            type="email" 
+                            value={resetEmail} 
+                            disabled 
+                            style={{ cursor: 'not-allowed' }}
+                          />
+                        </div>
+                        <div className="auth-input-wrapper-cyber">
+                          <i className="fa-solid fa-key" style={{ color: '#94a3b8', fontSize: '0.85rem', marginRight: '10px' }}></i>
+                          <input 
+                            type={showResetPasswordText ? "text" : "password"} 
+                            placeholder="New Password" 
+                            value={newResetPassword} 
+                            onChange={(e) => setNewResetPassword(e.target.value)} 
+                            style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', padding: '10px 0', color: '#ffffff', fontSize: '0.8rem' }}
+                            required 
+                          />
+                          <button 
+                            type="button" 
+                            onClick={() => setShowResetPasswordText(!showResetPasswordText)}
+                            style={{
+                              background: 'transparent',
+                              border: 'none',
+                              padding: 0,
+                              margin: 0,
+                              color: '#94a3b8',
+                              cursor: 'pointer',
+                              zIndex: 10,
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              marginLeft: '10px'
+                            }}
+                            title={showResetPasswordText ? "Hide Password" : "Show Password"}
+                          >
+                            <i className={`fa-regular ${showResetPasswordText ? 'fa-eye-slash' : 'fa-eye'}`}></i>
+                          </button>
+                        </div>
+                        
+                        <button 
+                          type="submit" 
+                          className="primary-btn w-full" 
+                          style={{ marginTop: '4px', padding: '11px', fontSize: '0.8rem', background: 'linear-gradient(90deg, var(--neon-cyan) 0%, var(--neon-magenta) 100%)', color: '#ffffff', border: 'none', borderRadius: '10px', fontWeight: 'bold', cursor: 'pointer' }}
+                        >
+                          RESET PASSCODE
+                        </button>
+
+                        <button 
+                          type="button" 
+                          onClick={() => setResetStep(1)}
+                          className="secondary-btn w-full"
+                          style={{ padding: '10px', fontSize: '0.76rem', borderRadius: '10px', background: 'rgba(255,255,255,0.01)', border: '1px solid rgba(255,255,255,0.08)', color: '#ffffff', cursor: 'pointer' }}
+                        >
+                          Back to Verification
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    {/* Tab Toggles for Sign In / Sign Up */}
+                    <div style={{
+                      display: 'flex',
+                      background: 'rgba(255, 255, 255, 0.03)',
+                      border: '1.5px solid rgba(255,255,255,0.06)',
+                      borderRadius: '10px',
+                      padding: '4px',
+                      width: '100%'
+                    }}>
+                      <button
+                        type="button"
+                        onClick={() => { setAuthMode("signin"); setAuthError(""); }}
+                        style={{
+                          flex: 1,
+                          padding: '8px 0',
+                          fontSize: '0.76rem',
+                          fontWeight: 'bold',
+                          borderRadius: '8px',
+                          background: authMode === "signin" ? 'rgba(255,255,255,0.08)' : 'transparent',
+                          color: authMode === "signin" ? '#ffffff' : '#64748b',
+                          border: 'none',
+                          cursor: 'pointer',
+                          transition: 'all 0.2s ease'
+                        }}
+                      >
+                        Sign In
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setAuthMode("register"); setAuthError(""); }}
+                        style={{
+                          flex: 1,
+                          padding: '8px 0',
+                          fontSize: '0.76rem',
+                          fontWeight: 'bold',
+                          borderRadius: '8px',
+                          background: authMode === "register" ? 'rgba(255,255,255,0.08)' : 'transparent',
+                          color: authMode === "register" ? '#ffffff' : '#64748b',
+                          border: 'none',
+                          cursor: 'pointer',
+                          transition: 'all 0.2s ease'
+                        }}
+                      >
+                        Sign Up
+                      </button>
+                    </div>
+
+                    {/* Error Banner */}
+                    {authError && (
+                      <div style={{ padding: '8px 10px', background: 'rgba(239, 68, 68, 0.08)', border: '1.5px solid #ef4444', color: '#ef4444', borderRadius: '10px', fontSize: '0.72rem', fontWeight: 'bold', textAlign: 'center' }}>
+                        <i className="fa-solid fa-circle-exclamation" style={{ marginRight: '6px' }}></i> {authError}
+                      </div>
+                    )}
+
+                    {/* Input Forms */}
+                    <form onSubmit={handleCredentialsSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                      {authMode === "register" && (
+                        <div className="auth-input-wrapper">
+                          <i className="fa-solid fa-user"></i>
+                          <input 
+                            type="text" 
+                            placeholder="Full Name" 
+                            value={authName} 
+                            onChange={(e) => setAuthName(e.target.value)} 
+                            required 
+                          />
+                        </div>
+                      )}
+                      <div className="auth-input-wrapper">
+                        <i className="fa-solid fa-envelope"></i>
+                        <input 
+                          type="email" 
+                          placeholder="Email Address" 
+                          value={authEmail} 
+                          onChange={(e) => setAuthEmail(e.target.value)} 
+                          required 
+                        />
+                      </div>
+                      <div className="auth-input-wrapper-cyber">
+                        <i className="fa-solid fa-key" style={{ color: '#94a3b8', fontSize: '0.85rem', marginRight: '10px' }}></i>
+                        <input 
+                          type={showPasswordText ? "text" : "password"} 
+                          placeholder="Password" 
+                          value={authPassword} 
+                          onChange={(e) => setAuthPassword(e.target.value)} 
+                          style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', padding: '10px 0', color: '#ffffff', fontSize: '0.8rem' }}
+                          required 
+                        />
+                        <button 
+                          type="button" 
+                          onClick={() => setShowPasswordText(!showPasswordText)}
+                          style={{
+                            background: 'transparent',
+                            border: 'none',
+                            padding: 0,
+                            margin: 0,
+                            color: '#94a3b8',
+                            cursor: 'pointer',
+                            zIndex: 10,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            marginLeft: '10px'
+                          }}
+                          title={showPasswordText ? "Hide Password" : "Show Password"}
+                        >
+                          <i className={`fa-regular ${showPasswordText ? 'fa-eye-slash' : 'fa-eye'}`}></i>
+                        </button>
+                      </div>
+                      
+                      {authMode === "signin" && (
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '-4px' }}>
+                          <button 
+                            type="button" 
+                            onClick={() => { setAuthForgotPasswordMode(true); setResetEmail(authEmail); setAuthError(""); setResetStep(1); }}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              color: 'var(--neon-cyan)',
+                              fontSize: '0.68rem',
+                              cursor: 'pointer',
+                              fontWeight: 'bold',
+                              textDecoration: 'underline'
+                            }}
+                          >
+                            Forgot password?
+                          </button>
+                        </div>
+                      )}
+                      
+                      {authMode === "register" && (
+                        <>
+                          {authPassword && (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', marginTop: '-3px' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.62rem', color: '#94a3b8' }}>
+                                <span>Password Strength:</span>
+                                <span style={{ color: getPasswordStrength(authPassword).color, fontWeight: 'bold' }}>{getPasswordStrength(authPassword).label}</span>
+                              </div>
+                              <div style={{ height: '3px', width: '100%', background: 'rgba(255,255,255,0.06)', borderRadius: '2px', overflow: 'hidden' }}>
+                                <div style={{ height: '100%', width: `${(getPasswordStrength(authPassword).score / 3) * 100}%`, background: getPasswordStrength(authPassword).color, transition: 'all 0.3s ease' }}></div>
+                              </div>
+                            </div>
+                          )}
+                          
+                          <div className="auth-input-wrapper-cyber">
+                            <i className="fa-solid fa-circle-check" style={{ color: '#94a3b8', fontSize: '0.85rem', marginRight: '10px' }}></i>
+                            <input 
+                              type={showConfirmPasswordText ? "text" : "password"} 
+                              placeholder="Confirm Password" 
+                              value={authConfirmPassword} 
+                              onChange={(e) => setAuthConfirmPassword(e.target.value)} 
+                              style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', padding: '10px 0', color: '#ffffff', fontSize: '0.8rem' }}
+                              required 
+                            />
+                            <button 
+                              type="button" 
+                              onClick={() => setShowConfirmPasswordText(!showConfirmPasswordText)}
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                padding: 0,
+                                margin: 0,
+                                color: '#94a3b8',
+                                cursor: 'pointer',
+                                zIndex: 10,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                marginLeft: '10px'
+                              }}
+                              title={showConfirmPasswordText ? "Hide Password" : "Show Password"}
+                            >
+                              <i className={`fa-regular ${showConfirmPasswordText ? 'fa-eye-slash' : 'fa-eye'}`}></i>
+                            </button>
+                          </div>
+                        </>
+                      )}
+                      
+                      <button 
+                        type="submit" 
+                        className="primary-btn w-full" 
+                        style={{ marginTop: '6px', padding: '11px', fontSize: '0.8rem', background: 'linear-gradient(90deg, var(--neon-cyan) 0%, var(--neon-magenta) 100%)', color: '#ffffff', border: 'none', borderRadius: '10px', fontWeight: 'bold', cursor: 'pointer', letterSpacing: '0.5px' }}
+                        disabled={cooldownSeconds > 0}
+                      >
+                        {cooldownSeconds > 0 
+                          ? `Locked (${cooldownSeconds}s)` 
+                          : (authMode === "signin" ? "LOG IN" : "REGISTER SESSION")
+                        }
+                      </button>
+                    </form>
+
+                    {/* Separator */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', margin: '6px 0' }}>
+                      <div style={{ flex: 1, height: '1px', background: 'rgba(255,255,255,0.06)' }}></div>
+                      <span style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 'bold' }}>OR CONTINUE WITH</span>
+                      <div style={{ flex: 1, height: '1px', background: 'rgba(255,255,255,0.06)' }}></div>
+                    </div>
+
+                    {/* Google Login button */}
+                    <button
+                      type="button"
+                      onClick={handleGoogleLogin}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '10px',
+                        width: '100%',
+                        padding: '11px',
+                        borderRadius: '10px',
+                        border: '1.5px solid rgba(255, 255, 255, 0.08)',
+                        background: 'rgba(255, 255, 255, 0.01)',
+                        color: '#ffffff',
+                        fontSize: '0.8rem',
+                        fontWeight: 'bold',
+                        cursor: 'pointer',
+                        transition: 'all 0.25s ease'
+                      }}
+                      onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.2)'; e.currentTarget.style.background = 'rgba(255,255,255,0.03)'; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.08)'; e.currentTarget.style.background = 'rgba(255,255,255,0.01)'; }}
+                    >
+                      <i className="fa-brands fa-google" style={{ color: '#ea4335', fontSize: '0.95rem' }}></i>
+                      Sign in with Google
+                    </button>
+                  </>
+                )}
+              </>
+            ) : (
+              // If authenticated, show simple user profile settings (Logout button)
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', width: '100%' }}>
+                <div style={{ textAlign: 'center', marginBottom: '8px' }}>
+                  <i className="fa-solid fa-user-astronaut text-accent" style={{ color: 'var(--neon-cyan)', fontSize: '2rem', marginBottom: '8px' }}></i>
+                  <h2 style={{ fontSize: '1.2rem', fontWeight: '800', color: '#ffffff' }}>Account Settings</h2>
+                  <p style={{ fontSize: '0.68rem', color: '#94a3b8' }}>Profile Cryptographic Vault status: Unlocked</p>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <div className="auth-settings-info-box">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem' }}>
+                      <span>User Name:</span>
+                      <strong>{userName}</strong>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem' }}>
+                      <span>Email Address:</span>
+                      <strong>{userEmail}</strong>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem' }}>
+                      <span>Vault Ciphertext:</span>
+                      <span className="cipher-text-val" style={{ fontFamily: 'monospace', fontSize: '0.68rem', maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {(() => {
+                          const val = localStorage.getItem("aura_secure_vault");
+                          if (!val) return "OAuth Sim Token";
+                          try {
+                            const parsed = JSON.parse(val);
+                            return parsed && parsed.ciphertext ? parsed.ciphertext : "OAuth Sim Token";
+                          } catch (e) {
+                            return "OAuth Sim Token";
+                          }
+                        })()}
+                      </span>
+                    </div>
+                  </div>
+
+                  <button 
+                    type="button" 
+                    onClick={handleLogout} 
+                    className="primary-btn btn-magenta w-full"
+                    style={{ marginTop: '12px' }}
+                  >
+                    <i className="fa-solid fa-power-off"></i> Lock Vault & Logout
+                  </button>
+
+                  <button 
+                    type="button" 
+                    onClick={() => setShowAuthModal(false)} 
+                    className="secondary-btn w-full"
+                  >
+                    Close Settings Dashboard
+                  </button>
+                </div>
+              </div>
+            )}
+            
           </div>
         </div>
       )}
@@ -536,11 +1843,17 @@ export default function App() {
         onPanelSwitch={handlePanelSwitch} 
         t={t}
         openAuthModal={() => {
-          setIsSuccessBadgeVisible(true);
           setShowAuthModal(true);
         }}
         isDarkMode={isDarkMode}
         setIsDarkMode={setIsDarkMode}
+        voiceNavEnabled={voiceNavEnabled}
+        setVoiceNavEnabled={setVoiceNavEnabled}
+        voiceGuidanceEnabled={voiceGuidanceEnabled}
+        setVoiceGuidanceEnabled={setVoiceGuidanceEnabled}
+        speakFeedback={speakFeedback}
+        isClerkActive={isClerkActive}
+        clerkUserButton={clerkUserButton}
       />
 
       {/* Floating Accessibility Trigger Widget */}
@@ -551,6 +1864,12 @@ export default function App() {
         title="Open Accessibility Controls"
       >
         <i className="fa-solid fa-universal-access"></i>
+        {voiceNavEnabled && (
+          <span className="floating-voice-active-pill" title="AURA Voice Engine Active">
+            <span className="voice-pulse-ring"></span>
+            <i className="fa-solid fa-microphone" style={{ fontSize: '0.52rem', color: '#050609' }}></i>
+          </span>
+        )}
       </button>
 
       {/* Collapsible Left Side Accessibility drawer */}
@@ -581,6 +1900,15 @@ export default function App() {
               <label><strong>Dyslexia Layout Font</strong></label>
               <label className="switch">
                 <input type="checkbox" checked={dyslexiaMode} onChange={(e) => setDyslexiaMode(e.target.checked)} />
+                <span className="slider"></span>
+              </label>
+            </div>
+
+            {/* Voice Scrolling */}
+            <div className="drawer-group switch-row-drawer">
+              <label><strong>Voice Navigation Scrolling</strong></label>
+              <label className="switch">
+                <input type="checkbox" checked={voiceNavEnabled} onChange={(e) => setVoiceNavEnabled(e.target.checked)} />
                 <span className="slider"></span>
               </label>
             </div>
@@ -619,7 +1947,13 @@ export default function App() {
             onPanelSwitch={handlePanelSwitch}
             voiceNavEnabled={voiceNavEnabled}
             setVoiceNavEnabled={setVoiceNavEnabled}
+            voiceGuidanceEnabled={voiceGuidanceEnabled}
+            speakFeedback={speakFeedback}
           />
+        </div>
+
+        <div className={`workspace-panel ${activePanel === 'panel-explore' ? 'active' : ''}`}>
+          <ExploreReels t={t} speakFeedback={speakFeedback} />
         </div>
 
         <div className={`workspace-panel ${activePanel === 'panel-reader' ? 'active' : ''}`}>
@@ -649,49 +1983,54 @@ export default function App() {
       </main>
 
       {/* ================= OMNIPRESENT FLOATING CHAT COMPANION ================= */}
-      {/* Floating Hologram Orb Button */}
-      <button 
-        type="button"
-        className="floating-holo-orb-btn"
-        onClick={() => setIsFloatingChatOpen(!isFloatingChatOpen)}
-        title="Toggle AURA Companion Chat"
-      >
-        <div className="floating-orb-outer"></div>
-        <div className="floating-orb-inner"></div>
-        <i className="fa-solid fa-robot"></i>
-      </button>
+      {isAuthenticated && (
+        <>
+          {/* Floating Hologram Orb Button */}
+          <button 
+            type="button"
+            className="floating-holo-orb-btn"
+            onClick={() => setIsFloatingChatOpen(!isFloatingChatOpen)}
+            title="Toggle AURA Companion Chat"
+          >
+            <div className="floating-orb-outer"></div>
+            <div className="floating-orb-inner"></div>
+            <i className="fa-solid fa-robot"></i>
+          </button>
 
-      {/* Floating Glass Chat Drawer */}
-      {isFloatingChatOpen && (
-        <div className="floating-chat-drawer" style={{ padding: '0px', overflow: 'hidden' }}>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', position: 'absolute', top: '10px', right: '10px', zIndex: 10 }}>
-            <button 
-              type="button" 
-              className="compact-btn" 
-              style={{ padding: '2px 8px', borderColor: 'var(--neon-magenta)', color: 'var(--neon-magenta)', background: 'rgba(15,18,36,0.8)' }}
-              onClick={() => setIsFloatingChatOpen(false)}
-            >
-              <i className="fa-solid fa-xmark"></i> Close
-            </button>
-          </div>
-          <ChatBotWidget 
-            messages={messages}
-            onSendMessage={handleSendChatMessage}
-            speakFeedback={speakFeedback}
-            t={t}
-          />
-        </div>
+          {/* Floating Glass Chat Drawer */}
+          {isFloatingChatOpen && (
+            <div className="floating-chat-drawer" style={{ padding: '0px', overflow: 'hidden' }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', position: 'absolute', top: '10px', right: '10px', zIndex: 10 }}>
+                <button 
+                  type="button" 
+                  className="compact-btn" 
+                  style={{ padding: '2px 8px', borderColor: 'var(--neon-magenta)', color: 'var(--neon-magenta)', background: 'rgba(15,18,36,0.8)' }}
+                  onClick={() => setIsFloatingChatOpen(false)}
+                >
+                  <i className="fa-solid fa-xmark"></i> Close
+                </button>
+              </div>
+              <ChatBotWidget 
+                messages={messages}
+                onSendMessage={handleSendChatMessage}
+                speakFeedback={speakFeedback}
+                t={t}
+              />
+            </div>
+          )}
+
+          {/* Floating Back to Top button */}
+          <button 
+            type="button" 
+            className="floating-back-to-top-btn" 
+            onClick={scrollToTop} 
+            title="Scroll to Top"
+          >
+            <i className="fa-solid fa-chevron-up"></i>
+          </button>
+        </>
       )}
 
-      {/* Floating Back to Top button */}
-      <button 
-        type="button" 
-        className="floating-back-to-top-btn" 
-        onClick={scrollToTop} 
-        title="Scroll to Top"
-      >
-        <i className="fa-solid fa-chevron-up"></i>
-      </button>
 
     </div>
   );
