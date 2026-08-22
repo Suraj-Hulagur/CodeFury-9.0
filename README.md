@@ -1,184 +1,93 @@
-# AURA: Citizen Accessibility Portal
+# AURA — Citizen Accessibility Portal
 
-AURA is an accessibility-focused citizen portal designed to make everyday digital services easier to understand, navigate, and use.
+AURA is an accessibility-first citizen portal built to make everyday digital services easier to understand, navigate, and use.
 
-The project was built around a simple idea: accessibility should not be something users have to search for. It should be part of the experience from the beginning.
+The idea behind it is simple: accessibility shouldn't be something a user has to go looking for. It should just be part of the experience from the moment they land on the page.
 
-AURA brings together accessible tools, government schemes, community support, assistive features, and simplified information in one place. The platform is designed with users who may have visual, hearing, cognitive, language, or digital-literacy barriers in mind.
-
-## Live Website
+AURA pulls together accessible design controls, government schemes, community support resources, assistive tools, and simplified information into one place — built with people who face visual, hearing, cognitive, language, or digital-literacy barriers specifically in mind.
 
 **Live Demo:** https://team-aprs.onrender.com/
 
-## Why We Built AURA
+---
 
-Many websites assume that every user interacts with technology in the same way.
+## Why We Built This
 
-That assumption creates problems for people who may need larger text, simpler interfaces, audio assistance, clearer language, keyboard navigation, or information in their preferred language.
+Most websites assume everyone interacts with technology the same way. That assumption quietly shuts a lot of people out — anyone who needs larger text, a simpler layout, audio support, plainer language, or keyboard-only navigation ends up fighting the interface instead of using it.
 
-Government and support information can also be difficult to find. Users may have to visit multiple websites, understand complicated eligibility requirements, or search through information that was not designed with accessibility in mind.
+It gets worse when you add government and support information into the mix. Finding out what you're eligible for often means hopping between several websites, decoding dense eligibility criteria, and reading through content that was never designed with accessibility in mind.
 
-AURA tries to bring these pieces together in a single, easier-to-use interface.
+AURA tries to pull those pieces into one place — flipping the usual approach so the website adapts to the user, instead of the other way around.
 
-Instead of asking users to adapt to the website, the website provides tools that allow the experience to adapt to the user.
+---
 
-## What AURA Provides
-
-AURA combines several accessibility-focused features into one portal.
+## What's Inside
 
 ### Accessibility Controls
+A set of interface controls that let people adjust AURA to how they actually use the web:
 
-The platform includes controls that allow users to adjust the interface according to their needs.
+- Dark and light modes
+- Dyslexia-friendly mode
+- Text scaling and improved readability
+- Keyboard-friendly navigation
+- Audio and speech support
 
-These include:
-
-* Dark mode
-* Light mode
-* Dyslexia-friendly mode
-* Text scaling
-* Improved readability
-* Keyboard-friendly interaction
-* Audio and speech support
-
-The goal is not to add accessibility features just for the sake of having them. Each control is intended to make the interface easier to use for people with different needs.
+None of these were added just to check a box — each one exists because it solves a real friction point for someone.
 
 ### Multilingual Support
+English, Hindi, and Kannada are built into the interface, so people aren't forced to navigate everything in English. Language itself can be a barrier, especially in accessibility contexts, so the translation layer covers the key parts of the app rather than being an afterthought.
 
-AURA supports multiple languages so that users are not forced to rely only on English.
+### Read Aloud & Voice Support
+Some information is just easier to hear than read, especially in dense sections like resources and community support. AURA's speech functionality lets users listen instead of relying entirely on reading.
 
-The application currently includes:
-
-* English
-* Hindi
-* Kannada
-
-The translation system is integrated into the application so that important interface elements can be presented in the selected language.
-
-This is particularly useful in an accessibility-focused application because language itself can become a barrier.
-
-### Read Aloud and Voice Support
-
-AURA includes speech-based assistance for users who may find reading large amounts of text difficult.
-
-Important information can be read aloud through the application's speech functionality.
-
-This is used in areas such as resource information and community support so that users can listen instead of depending entirely on visual reading.
-
-### OCR and Text Assistance
-
-AURA includes OCR-related functionality to help users extract text from images or documents.
-
-The idea is to make information contained inside images more accessible instead of assuming that all important information is already available as selectable text.
+### OCR & Text Assistance
+Not all important information lives as selectable text — a lot of it is trapped inside images or scanned documents. AURA's OCR tools help pull that text out so it's actually usable.
 
 ### Community Resource Hub
+This is built as a real resource directory, not just another info page. It covers:
 
-The Community section was designed as a practical resource directory rather than simply another information page.
+- Government welfare schemes
+- Disability-related support
+- Helplines and support organizations
+- State-specific and central government resources
 
-Users can find:
-
-* Government welfare schemes
-* Disability-related support
-* Helplines
-* Support organizations
-* State-specific resources
-* Central government schemes
-
-The resource finder allows users to filter information based on factors such as state and support category.
-
-The eligibility flow also helps users find potentially relevant schemes based on their responses.
-
-The Community Resource Hub uses verified information available in the project's data sources and provides official portal links where available.
+Users can filter by state or support category, and an eligibility flow helps surface schemes that are actually relevant to them based on their answers. Everything here comes from verified sources, with links to official portals where they exist.
 
 ### Government Scheme Finder
+Users answer a few quick questions — do they have a disability certificate, which state they're in, what kind of support they're looking for — and the system surfaces matching schemes as individual cards. That's a deliberate choice over a big table: it's easier to scan a few relevant cards than to hunt through rows of data.
 
-The scheme finder allows users to explore support based on their requirements.
+### Support Organization & Helpline Directory
+A searchable, filterable directory of organizations and helplines. Users can search and filter by category or state, call numbers directly, copy them, or have the information read aloud. Relevant national resources also surface automatically when someone searches within a specific state.
 
-Users can provide information such as:
+---
 
-* Whether they have a disability certificate
-* Their state
-* The type of support they need
+## Accessibility as a Design Principle, Not a Feature
 
-The system then identifies relevant resources.
+A few of the decisions that shaped the product:
 
-Schemes are presented as individual cards so that users can quickly understand what a scheme is for instead of reading through a large table.
+- Clear typography and strong visual hierarchy
+- Responsive layouts with large, easy-to-hit interactive elements
+- Keyboard-friendly controls and visible focus states
+- Accessible labels throughout
+- Dyslexia-friendly typography and adjustable text scaling
+- Less reliance on dense tables, more mobile-friendly cards
 
-### Support Organization and Helpline Directory
+The Community Resource Hub is a good example of this in practice. It originally used a traditional table, which was hard to scan and didn't hold up well on smaller screens. We rebuilt it with responsive cards that carry the same information in a format that's actually usable on a phone.
 
-AURA also provides a directory of organizations and helplines.
+---
 
-Users can:
+## Tech Stack
 
-* Search organizations
-* Filter by category
-* Filter by state
-* Call available numbers directly
-* Copy phone numbers
-* Read information aloud
+**Frontend:** React, Vite, JavaScript, HTML, CSS
 
-National resources can also appear when users search for support within a particular state.
+**UI & Styling:** Custom CSS, responsive Grid/Flexbox, glassmorphism-based UI, theme variables
 
-## Accessibility as a Core Design Principle
+**Accessibility & Interaction:** Web Speech API / SpeechSynthesis, keyboard navigation, dyslexia-friendly typography, text scaling, theme switching
 
-Accessibility is treated as part of the product design rather than a separate feature.
+**Data & App Logic:** JavaScript-based application data, localized translation data, client-side filtering and eligibility logic
 
-Some of the design decisions we followed include:
+**Dev & Testing:** Node.js, npm, Vite production build, a custom JavaScript test suite
 
-* Clear and readable typography
-* Strong visual hierarchy
-* Responsive layouts
-* Large enough interactive elements
-* Keyboard-friendly controls
-* Accessible labels
-* Focus states
-* Theme support
-* Dyslexia-friendly typography
-* Text scaling
-* Audio assistance
-* Reduced reliance on dense tables
-* Mobile-friendly resource cards
-
-The Community Resource Hub is one example of this approach. The original directory used a traditional table, which was difficult to scan and less suitable for smaller screens. We redesigned it using responsive cards that provide the same information in a more accessible format.
-
-## Technology Stack
-
-### Frontend
-
-* React
-* Vite
-* JavaScript
-* HTML
-* CSS
-
-### UI and Styling
-
-* Custom CSS
-* Responsive CSS Grid and Flexbox
-* Glassmorphism-based UI
-* Theme variables
-* Responsive layouts
-
-### Accessibility and Interaction
-
-* Web Speech API / SpeechSynthesis
-* Keyboard navigation
-* Responsive controls
-* Dyslexia-friendly typography
-* Text scaling
-* Theme switching
-
-### Data and Application Logic
-
-* JavaScript-based application data
-* Localized translation data
-* Client-side filtering and eligibility logic
-
-### Development and Testing
-
-* Node.js
-* npm
-* Vite production build
-* Custom JavaScript test suite
+---
 
 ## Project Structure
 
@@ -213,164 +122,115 @@ CodeFury-9.0/
 └── README.md
 ```
 
-The exact structure may change as the project evolves, but the main idea is to keep UI components, application data, shared services, and styling reasonably separated.
+This will likely evolve as the project grows, but the underlying idea stays the same: keep UI components, application data, shared services, and styling reasonably separated.
 
 ## Community Data Architecture
 
-The Community page uses a dedicated service layer for resource-related logic.
+The Community page runs on its own service layer, which keeps filtering and eligibility logic out of the UI code. That service handles things like:
 
-This keeps filtering and eligibility logic separate from the UI.
+- Scheme eligibility checks and filtering
+- Organization filtering by state or category
+- Search
 
-For example, the Community service handles tasks such as:
+Separating this out makes the Community page easier to maintain — and easier to test on its own.
 
-* Scheme eligibility checks
-* Scheme filtering
-* Organization filtering
-* State-based filtering
-* Category filtering
-* Search
+---
 
-This makes the Community page easier to maintain and also allows the logic to be tested independently.
+## Running It Locally
 
-
-## Running the Project Locally
-
-### 1. Clone the repository
-
+**1. Clone the repo**
 ```bash
-git clone <https://github.com/Suraj-Hulagur/CodeFury-9.0>
+git clone https://github.com/Suraj-Hulagur/CodeFury-9.0
 cd CodeFury-9.0
 ```
 
-### 2. Install dependencies
-
+**2. Install dependencies**
 ```bash
 npm install
 ```
 
-### 3. Start the development server
-
+**3. Start the dev server**
 ```bash
 npm run dev
 ```
 
-Vite will provide a local development URL, normally:
-
-```text
-http://localhost:5173
-```
-
-Open the URL in your browser.
+Vite will spin up a local dev URL, usually `http://localhost:5173`. Open it in your browser and you're good to go.
 
 ## Production Build
-
-To create a production build:
 
 ```bash
 npm run build
 ```
 
-The production files are generated inside the `dist/` directory.
-
-The current production build completes successfully.
+This generates the production files in the `dist/` directory. The build currently completes cleanly.
 
 ## Deployment
 
-The application is deployed as a web application and is publicly available at:
+AURA is live and publicly accessible at:
 
 **https://team-aprs.onrender.com/**
 
-The deployment allows the complete application to be accessed without setting up the development environment locally.
+No local setup required to check it out.
+
+---
 
 ## Design Approach
 
-We wanted AURA to feel approachable rather than clinical.
+We wanted AURA to feel approachable, not clinical. It leans into a dark theme with glass-style panels and accent colors, but light mode is fully supported for anyone who prefers it.
 
-The interface uses a dark visual theme with glass-style panels and accent colors, while still providing a light mode for users who prefer it.
+That said, we made a point of not letting the experience depend on visual flair. Strip away the styling and the accessibility controls, readable information hierarchy, responsive layouts, and clear interactions still need to hold up on their own.
 
-At the same time, we avoided making the interface dependent on visual effects. The accessibility controls, readable information hierarchy, responsive layouts, and clear interactions remain important even when visual styling is reduced.
+For resource-heavy sections like Community, the priority was scanability — smaller cards and filters instead of long tables or walls of text, so people can find what they need quickly.
 
-For resource-heavy sections such as Community, we focused on scanability.
-
-Instead of presenting large tables or long blocks of text, information is divided into smaller cards and filters so users can find what they need more quickly.
+---
 
 ## What We Learned
 
-One of the biggest lessons from building AURA was that accessibility is not only about adding features.
+The biggest takeaway from building AURA: accessibility isn't just a list of features you bolt on.
 
-For example, adding a Read Aloud button does not automatically make a page accessible if the underlying information is difficult to understand or navigate.
+A Read Aloud button doesn't make a page accessible if the information underneath is still confusing. A responsive layout doesn't help much if the buttons are still awkward to tap on a phone. Real accessibility touches almost everything — how information is presented, how people navigate, how they interact with controls, how they consume text, and how easily they can find support in the first place.
 
-Similarly, a responsive layout is not enough if the buttons are difficult to use on a phone.
+## What's Next
 
-This project pushed us to think about accessibility at multiple levels:
+**More resource data** — expanding the Community Hub with more verified schemes, organizations, and state-specific resources.
 
-* How information is presented
-* How users navigate the interface
-* How users interact with controls
-* How users consume text
-* How users find support
-* How the interface behaves on different screen sizes
+**Stronger multilingual coverage** — deeper Kannada and Hindi support, and better translation for dynamically generated content.
 
-## Future Improvements
+**Better voice interaction** — evolving the current speech features into something closer to full voice-assisted navigation.
 
-There are several areas we would like to continue improving.
+**Improved OCR** — supporting more document formats and improving accuracy for regional languages.
 
-### More Comprehensive Resource Data
+**Personalized accessibility profiles** — letting users save their preferred text size, theme, language, and speech settings so they don't have to reset them every visit.
 
-Expand the Community Resource Hub with more verified government schemes, organizations, and state-specific resources.
+**Deeper government service integration** — moving beyond information and toward actually helping people complete application workflows.
 
-### Stronger Multilingual Coverage
-
-Expand Kannada and Hindi coverage and gradually improve translations for dynamically generated resource information.
-
-### Improved Voice Interaction
-
-The current speech functionality can be expanded into a more complete voice-assisted navigation experience.
-
-### Better OCR Support
-
-OCR can be extended to handle more document formats and improve recognition accuracy for regional languages.
-
-### Personalized Accessibility Profiles
-
-Users could save accessibility preferences so that their preferred text size, theme, language, and speech settings are automatically restored.
-
-### More Accessible Government Services
-
-The portal could eventually provide simplified access to additional government services and application workflows instead of only providing information about them.
+---
 
 ## Project Philosophy
 
-AURA is built around a simple principle:
+> Accessibility should make technology easier to use — not make people feel like they're using a stripped-down, "special" version of it.
 
-> Accessibility should make technology easier to use, not make users feel like they are using a special version of it.
+The goal is to make information easier to find, understand, and act on, especially for people who run into barriers with conventional interfaces. We're still improving AURA, but every feature comes back to one question:
 
-The goal of the project is to make information easier to find, understand, and act on, especially for users who face barriers with conventional digital interfaces.
+**Can someone use this without having to fight the interface first?**
 
-We are still improving the platform, but every feature is built with the same question in mind:
-
-**Can someone use this without having to struggle with the interface first?**
+---
 
 ## Hackathon Context
 
-AURA was developed as part of **CodeFury 9.0** under the **Accessibility & Inclusive Technology** theme.
+AURA was built for **CodeFury 9.0**, under the **Accessibility & Inclusive Technology** theme — which focuses on reducing the barriers created by visual, hearing, motor, cognitive, language, and digital-literacy challenges.
 
-The problem statement focuses on creating inclusive digital experiences that reduce barriers caused by visual, hearing, motor, cognitive, language, and digital-literacy challenges.
-
-Our approach was to build a single portal that combines accessibility controls with practical information and support resources rather than solving only one part of the problem.
+Rather than tackling one narrow piece of that problem, we built a single portal that combines accessibility controls with practical information and real support resources.
 
 ## Team
 
-Built by the CodeFury 9.0 team.
-
-We worked across frontend development, accessibility, data handling, UI/UX, testing, and integration to bring the platform together.
+Built by the CodeFury 9.0 team, working across frontend development, accessibility, data handling, UI/UX, testing, and integration.
 
 ## Links
 
-* **Live Website:** https://team-aprs.onrender.com/
-* **GitHub Repository:** `<https://github.com/Suraj-Hulagur/CodeFury-9.0>`
-* **Documentation:** `<ADD_DOCUMENTATION_LINK>`
-* **Demo Video:** `<ADD_DEMO_VIDEO_LINK>`
+- **Live Website:** https://team-aprs.onrender.com/
+- **GitHub Repository:** https://github.com/Suraj-Hulagur/CodeFury-9.0
+`
 
 ## License
 
