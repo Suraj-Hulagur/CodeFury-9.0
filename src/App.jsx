@@ -444,6 +444,7 @@ export default function App() {
 
   return (
     <div className="app">
+      <DynamicBackground isDarkMode={isDarkMode} />
       
       {/* Fullscreen Village Game Overlay */}
       {showVillageGame && (
@@ -695,6 +696,9 @@ export default function App() {
               onPanelSwitch={handlePanelSwitch}
               voiceNavEnabled={voiceNavEnabled}
               setVoiceNavEnabled={setVoiceNavEnabled}
+              voiceGuidanceEnabled={voiceNavEnabled}
+              speakFeedback={speakFeedback}
+              isDarkMode={isDarkMode}
               SulabhaTitleComponent={SulabhaTitle}
               InclusionMapComponent={() => <InclusionMap t={t} lang={lang} speakFeedback={speakFeedback} />}
               onLaunchVillageGame={() => setShowVillageGame(true)}

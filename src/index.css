@@ -1,25 +1,31 @@
-/* 🌌 Premium AURA Sci-Fi Spaceship Console Layout */
+/* 🏛️ Sulabha Professional Accessible Layout */
 :root {
-    --bg-dark: #06070a;
-    
+    /* 🌙 Dark Mode Default (High Contrast) */
+    --bg-dark: #000000; /* Pure Black for highest contrast OLED */
+    --card-bg: #0f172a; /* Slate 900 */
+    --card-hover-bg: #1e293b; /* Slate 800 */
+    --primary-blue: #3b82f6;
+    --hover-border-color: #00f0ff; /* Cyan hover for dark mode */
+    --border-color: #334155; /* Slate 700 */
+    --text-main: #ffffff; /* Pure White */
+    --text-muted: #cbd5e1; /* Slate 300 */
+    --font-scale: 1;
+
     /* Neon Colors */
     --neon-cyan: #00f0ff;
     --neon-magenta: #ff007f;
     --neon-green: #39ff14;
-    --neon-purple: #a855f7;
+    --neon-purple: #b026ff;
     
-    /* Glassmorphism Backplates */
-    --glass-bg: rgba(15, 18, 36, 0.65);
-    --glass-border: rgba(255, 255, 255, 0.06);
-    --glass-blur: blur(18px);
-    
-    /* Typography Scaling */
-    --font-scale: 1;
+    /* Glassmorphism */
+    --glass-bg: rgba(6, 7, 10, 0.65);
+    --glass-border: rgba(0, 240, 255, 0.15);
+    --glass-blur: blur(16px);
     --text-glow-cyan: 0 0 14px rgba(0, 240, 255, 0.75);
     --text-glow-magenta: 0 0 14px rgba(255, 0, 127, 0.75);
 }
 
-/* ☀️ Light Mode Variables override */
+/* ☀️ Light Mode Override */
 body.light-mode {
     --bg-dark: #f8fafc; /* Slate 50 */
     color: #0f172a; /* Slate 900 */
