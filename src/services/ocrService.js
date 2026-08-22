@@ -16,6 +16,12 @@ export const SUPPORTED_IMAGE_TYPES = [
   'image/bmp'
 ];
 
+export const SUPPORTED_OCR_LANGUAGES = [
+  { code: 'eng', label: 'English', shortLabel: 'EN' },
+  { code: 'hin', label: 'Hindi (हिंदी)', shortLabel: 'HI' },
+  { code: 'kan', label: 'Kannada (ಕನ್ನಡ)', shortLabel: 'KN' }
+];
+
 export const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024; // 15MB limit
 
 class OCRService {
@@ -116,10 +122,17 @@ class OCRService {
       const ctx = canvas.getContext('2d');
       if (!ctx) return imageSource;
 
-      // Upscale low-resolution images conservatively to improve OCR glyph recognition
+      // Conservative resolution scaling:
+      // - Upscale low-resolution images (< 1200px max dimension) to improve character recognition
+      // - Downscale ultra-high-resolution images (> 2800px) to prevent browser canvas memory issues
       let scale = 1.0;
-      if (img.width < 1200 && img.height < 1200) {
-        scale = Math.min(2.0, 1500 / Math.max(img.width, img.height));
+      const maxDim = Math.max(img.width, img.height);
+      const minDim = Math.min(img.width, img.height);
+
+      if (maxDim < 1200 && minDim > 0) {
+        scale = Math.min(2.0, 1600 / maxDim);
+      } else if (maxDim > 2800) {
+        scale = 2400 / maxDim;
       }
 
       canvas.width = Math.round(img.width * scale);
@@ -134,15 +147,31 @@ class OCRService {
       const data = imageData.data;
       const len = data.length;
 
-      // Find min and max luminance for adaptive contrast stretching
-      let minL = 255;
-      let maxL = 0;
+      // Luminance histogram (256 bins) for percentile-based contrast stretching
+      const hist = new Uint32Array(256);
+      const totalPixels = len / 4;
 
       for (let i = 0; i < len; i += 4) {
-        // Luminance calculation
-        const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-        if (lum < minL) minL = lum;
-        if (lum > maxL) maxL = lum;
+        const lum = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+        hist[lum]++;
+      }
+
+      // Find 1st and 99th percentiles to avoid extreme noise outlier clipping
+      let count = 0;
+      let minL = 0;
+      let maxL = 255;
+      const lowThreshold = totalPixels * 0.01;
+      const highThreshold = totalPixels * 0.99;
+
+      for (let v = 0; v < 256; v++) {
+        count += hist[v];
+        if (minL === 0 && count >= lowThreshold) {
+          minL = v;
+        }
+        if (count >= highThreshold) {
+          maxL = v;
+          break;
+        }
       }
 
       const range = maxL - minL || 1;
@@ -150,14 +179,14 @@ class OCRService {
       // Apply grayscale and contrast stretch
       for (let i = 0; i < len; i += 4) {
         const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-        // Normalized stretched luminance
-        let stretched = ((lum - minL) / range) * 255;
+        // Normalized stretched luminance clamped between 0 and 255
+        let stretched = Math.max(0, Math.min(255, ((lum - minL) / range) * 255));
 
         // Mild S-curve contrast boost to separate text from background without harsh threshold clipping
-        if (stretched > 180) {
-          stretched = Math.min(255, stretched * 1.05);
-        } else if (stretched < 80) {
-          stretched = Math.max(0, stretched * 0.9);
+        if (stretched > 185) {
+          stretched = Math.min(255, stretched * 1.04);
+        } else if (stretched < 75) {
+          stretched = Math.max(0, stretched * 0.92);
         }
 
         data[i] = stretched;
@@ -476,7 +505,7 @@ class OCRService {
   /**
    * Conservative OCR post-processing cleanup.
    * Removes obvious noise patterns and artifact lines without changing document meaning,
-   * preserving legitimate punctuation, numbers, names, URLs, and addresses.
+   * preserving legitimate punctuation, numbers, names, URLs, addresses, and Unicode scripts (Kannada, Hindi, etc.).
    */
   cleanExtractedText(text) {
     if (!text || typeof text !== 'string') return '';
@@ -486,8 +515,8 @@ class OCRService {
       .replace(/\f/g, '\n')
       // Remove meaningless repeated symbol lines (e.g. "||||||", "_____", "~~~~~~", "......")
       .replace(/^[\s|_~=.-]{4,}$/gm, '')
-      // Remove common single stray broken symbol lines while preserving single valid words/letters
-      .replace(/^[^\w\s\d₹$€@#%&()'".,-]$/gm, '')
+      // Remove single stray broken symbol lines while strictly PRESERVING all Unicode letters, marks (vowel signs, viramas), numbers
+      .replace(/^[^\p{L}\p{M}\p{N}\s₹$€@#%&()'".,\/:;!?\-–—•]$/gmu, '')
       // Clean isolated OCR artifacts like stray single tildes or backticks
       .replace(/(^|\n)[`~§±©®]{1,2}(\n|$)/g, '$1$2')
       // Fix excessive spaces within lines

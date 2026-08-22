@@ -1587,3 +1587,238 @@
   }
 }
 
+/* ==========================================================================
+   Snap-to-Form Auto-Fill & Multilingual OCR Styles
+   ========================================================================== */
+
+.ocr-lang-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-bottom: 0.75rem;
+}
+
+.form-group-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.control-label-sm {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.app-select-sm {
+  padding: 0.35rem 0.65rem;
+  font-size: 0.8125rem;
+  min-width: 140px;
+}
+
+.snap-to-form-card {
+  border: 1px solid rgba(99, 102, 241, 0.35);
+  background: rgba(15, 23, 42, 0.85);
+  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.5);
+  border-radius: var(--radius-lg);
+  padding: 1.5rem;
+}
+
+.snap-controls-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 1rem;
+}
+
+.snap-upload-area {
+  margin-top: 0.5rem;
+}
+
+.snap-button-group {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.85rem;
+  margin-top: 1rem;
+}
+
+.snap-file-card {
+  background: rgba(30, 41, 59, 0.7);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 1rem 1.25rem;
+  margin-bottom: 1rem;
+}
+
+.snap-file-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.snap-file-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.snap-file-icon {
+  font-size: 1.5rem;
+}
+
+.snap-file-title {
+  display: block;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text-main);
+  word-break: break-all;
+}
+
+.snap-file-sub {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.snap-review-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  margin-top: 0.5rem;
+}
+
+.snap-classification-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  background: rgba(99, 102, 241, 0.12);
+  border: 1px solid rgba(99, 102, 241, 0.3);
+  border-radius: var(--radius-md);
+  padding: 0.85rem 1.15rem;
+}
+
+.classification-info {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.classification-icon {
+  font-size: 1.75rem;
+}
+
+.classification-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.2rem;
+}
+
+.classification-override {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.snap-fields-review-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 1rem;
+}
+
+.snap-field-item {
+  background: rgba(30, 41, 59, 0.6);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  transition: border-color 0.2s ease;
+}
+
+.snap-field-item:hover,
+.snap-field-item:focus-within {
+  border-color: var(--primary-500);
+}
+
+.snap-field-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.snap-field-label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.snap-field-remove-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0.15rem 0.35rem;
+  border-radius: 4px;
+  font-size: 0.75rem;
+}
+
+.snap-field-remove-btn:hover {
+  color: var(--danger-text);
+  background: var(--danger-bg);
+}
+
+.snap-actions-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border-color);
+}
+
+.snap-add-field-inline {
+  background: rgba(30, 41, 59, 0.8);
+  border: 1px solid var(--primary-500);
+  border-radius: var(--radius-md);
+  padding: 1rem;
+}
+
+.snap-add-field-inline h4 {
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+  color: var(--text-main);
+}
+
+.snap-add-field-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.snap-add-field-grid .app-input {
+  flex: 1;
+  min-width: 160px;
+}
+
+.field-autofilled-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.15);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  padding: 0.1rem 0.45rem;
+  border-radius: 9999px;
+  margin-left: 0.5rem;
+}
+
+

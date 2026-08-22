@@ -25,12 +25,13 @@ export default function SpeechControls({
   const isPaused = speechStatus === 'paused';
   const isActive = isSpeaking || isPaused;
 
+  const availableVoices = voices && voices.length > 0 ? voices : (speechService.isSupported() ? speechService.getVoices() : []);
   const currentLangObj = SUPPORTED_LANGUAGES.find((l) => l.code === language);
-  const matchingVoices = speechService.getVoicesForLanguage(voices, language);
+  const matchingVoices = speechService.getVoicesForLanguage(availableVoices, language);
   const hasVoiceForSelectedLang = matchingVoices.length > 0;
 
   // Determine available voices for the select dropdown
-  const availableVoiceOptions = hasVoiceForSelectedLang ? matchingVoices : (currentLangObj?.requiresStrictVoice ? [] : voices);
+  const availableVoiceOptions = hasVoiceForSelectedLang ? matchingVoices : (currentLangObj?.requiresStrictVoice ? [] : availableVoices);
 
   const getStatusBadge = () => {
     switch (speechStatus) {

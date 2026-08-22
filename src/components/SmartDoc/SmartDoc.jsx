@@ -8,7 +8,7 @@ import VoiceForm from './VoiceForm';
 
 import ocrService from '../../services/ocrService';
 import simplifierService from '../../services/simplifierService';
-import speechService from '../../services/speechService';
+import speechService, { SUPPORTED_LANGUAGES } from '../../services/speechService';
 import { VOICE_ACTIONS } from '../../services/voiceCommandService';
 import './SmartDoc.css';
 
@@ -18,6 +18,7 @@ export default function SmartDoc() {
   // Upload & OCR State
   const [file, setFile] = useState(null);
   const [filePreview, setFilePreview] = useState(null);
+  const [ocrLang, setOcrLang] = useState('eng');
   const [ocrProgress, setOcrProgress] = useState(0);
   const [ocrStatusText, setOcrStatusText] = useState('');
   const [ocrStatus, setOcrStatus] = useState('idle'); // 'idle' | 'processing' | 'success' | 'error'
@@ -31,7 +32,9 @@ export default function SmartDoc() {
   const [isSimplifying, setIsSimplifying] = useState(false);
 
   // Speech State
-  const [voices, setVoices] = useState([]);
+  const [voices, setVoices] = useState(() => {
+    return speechService.isSupported() ? speechService.getVoices() : [];
+  });
   const [language, setLanguage] = useState('en');
   const [selectedVoiceURI, setSelectedVoiceURI] = useState('');
   const [speed, setSpeed] = useState(1);
@@ -50,6 +53,11 @@ export default function SmartDoc() {
       return;
     }
 
+    const currentVoices = speechService.getVoices();
+    if (currentVoices.length > 0) {
+      setVoices(currentVoices);
+    }
+
     const unsubscribe = speechService.onVoicesChanged((availableVoices) => {
       if (!isMountedRef.current) return;
       setVoices(availableVoices);
@@ -63,10 +71,11 @@ export default function SmartDoc() {
   }, []);
 
   // Compute active selected voice derived from state
-  const matchingVoices = speechService.getVoicesForLanguage(voices, language);
-  const activeVoiceURI = selectedVoiceURI && voices.some((v) => v.voiceURI === selectedVoiceURI)
+  const availableVoices = voices && voices.length > 0 ? voices : (speechService.isSupported() ? speechService.getVoices() : []);
+  const matchingVoices = speechService.getVoicesForLanguage(availableVoices, language);
+  const activeVoiceURI = selectedVoiceURI && availableVoices.some((v) => v.voiceURI === selectedVoiceURI)
     ? selectedVoiceURI
-    : (speechService.getBestVoice(voices, language)?.voiceURI || (matchingVoices[0]?.voiceURI || ''));
+    : (speechService.getBestVoice(availableVoices, language)?.voiceURI || (matchingVoices[0]?.voiceURI || ''));
 
   // Handle File Selection and automatic OCR extraction
   const handleFileSelected = (selectedFile) => {
@@ -104,6 +113,7 @@ export default function SmartDoc() {
 
     try {
       const result = await ocrService.extractText(targetFile, {
+        lang: ocrLang,
         onProgress: ({ progress, status }) => {
           if (!isMountedRef.current) return;
           setOcrProgress(progress);
@@ -123,11 +133,34 @@ export default function SmartDoc() {
       setConfidence(result.confidence);
       setOcrStatus('success');
       setOcrStatusText('Text extracted successfully');
+
+      // Synchronize TTS reader language with extracted document language
+      if (ocrLang === 'kan' || /[\u0C80-\u0CFF]/.test(result.text)) {
+        setLanguage('kn');
+        setSelectedVoiceURI('');
+      } else if (ocrLang === 'hin' || /[\u0900-\u097F]/.test(result.text)) {
+        setLanguage('hi');
+        setSelectedVoiceURI('');
+      }
     } catch (err) {
       if (!isMountedRef.current) return;
       console.error('OCR Error:', err);
       setOcrStatus('error');
       setAppError(err.message || 'An error occurred while reading the document.');
+    }
+  };
+
+  const handleOcrLangChange = (newLang) => {
+    setOcrLang(newLang);
+    if (newLang === 'kan') {
+      setLanguage('kn');
+      setSelectedVoiceURI('');
+    } else if (newLang === 'hin') {
+      setLanguage('hi');
+      setSelectedVoiceURI('');
+    } else if (newLang === 'eng') {
+      setLanguage('en');
+      setSelectedVoiceURI('');
     }
   };
 
@@ -169,11 +202,20 @@ export default function SmartDoc() {
       return;
     }
 
+    const currentLangObj = SUPPORTED_LANGUAGES.find((l) => l.code === language);
+    const liveAvailableVoices = voices && voices.length > 0 ? voices : (speechService.isSupported() ? speechService.getVoices() : []);
+    const matching = speechService.getVoicesForLanguage(liveAvailableVoices, language);
+    if (currentLangObj?.requiresStrictVoice && matching.length === 0) {
+      setAppError(`No ${currentLangObj.label.split(' ')[0]} Voice Installed: Your browser or operating system currently has no dedicated ${currentLangObj.label} text-to-speech voice installed.`);
+      setSpeechStatus('error');
+      return;
+    }
+
     setAppError('');
     setActiveSpeechTarget(targetType);
     setSpeechStatus('speaking');
 
-    const activeVoice = voices.find((v) => v.voiceURI === activeVoiceURI) || null;
+    const activeVoice = liveAvailableVoices.find((v) => v.voiceURI === activeVoiceURI) || null;
 
     speechService.speak(textToSpeak, {
       voice: activeVoice,
@@ -415,6 +457,8 @@ export default function SmartDoc() {
         ocrProgress={ocrProgress}
         ocrStatus={ocrStatus}
         ocrStatusText={ocrStatusText}
+        ocrLang={ocrLang}
+        onOcrLangChange={handleOcrLangChange}
         onFileSelected={handleFileSelected}
         onFileRemoved={handleFileRemoved}
         onStartOCR={() => runOCR()}

@@ -3,12 +3,17 @@ import formService from '../../services/formService';
 import ocrService from '../../services/ocrService';
 import voiceCommandService from '../../services/voiceCommandService';
 import speechService from '../../services/speechService';
+import documentFieldService from '../../services/documentFieldService';
+import SnapToForm from './SnapToForm';
 
 export default function VoiceForm({ documentText }) {
   const [fields, setFields] = useState([]);
   const [detectionSource, setDetectionSource] = useState('none'); // 'detected' | 'none'
   const [detectedCount, setDetectedCount] = useState(0);
   const [extractedOcrText, setExtractedOcrText] = useState('');
+
+  // Snap-to-Form Integration State
+  const [showSnapToForm, setShowSnapToForm] = useState(false);
 
   // Form Document Upload & OCR State
   const [uploadedFormFile, setUploadedFormFile] = useState(null);
@@ -38,6 +43,34 @@ export default function VoiceForm({ documentText }) {
   const addFieldModalId = useId();
   const fileInputRef = useRef(null);
   const isMountedRef = useRef(true);
+
+  // Handle applying extracted fields from Snap-to-Form
+  const handleApplySnapFields = (extractedFields) => {
+    if (!extractedFields || extractedFields.length === 0) return;
+
+    const mapping = documentFieldService.mapToFormFields(extractedFields, fields);
+    setFields(mapping.updatedFields);
+    setDetectionSource('detected');
+    setDetectedCount(mapping.updatedFields.length);
+    setRecentlyFilledFields(mapping.changedFieldIds);
+    setShowSnapToForm(false); // Close Snap-to-Form panel so user sees target form populated
+
+    let message = `✨ Successfully auto-filled ${mapping.mappedCount} field(s) from your document into the Target Form! You can now review, edit, or adjust any values below.`;
+    if (mapping.preservedUserFields && mapping.preservedUserFields.length > 0) {
+      message += ` (Preserved your existing manual entries for: ${mapping.preservedUserFields.join(', ')})`;
+    }
+    setSubmittedStatus(message);
+
+    if (speechService.isSupported()) {
+      speechService.speak('Form auto-filled from document.', { rate: 1.0 });
+    }
+
+    setTimeout(() => {
+      if (isMountedRef.current) {
+        setRecentlyFilledFields([]);
+      }
+    }, 4000);
+  };
 
   const [prevDocText, setPrevDocText] = useState(documentText);
 
@@ -386,6 +419,16 @@ export default function VoiceForm({ documentText }) {
             </span>
           )}
 
+          <button
+            type="button"
+            className={`btn btn-sm ${showSnapToForm ? 'btn-active-speaking' : 'btn-secondary'}`}
+            onClick={() => setShowSnapToForm(!showSnapToForm)}
+            aria-label={showSnapToForm ? 'Close Snap-to-Form document extractor' : 'Open Snap-to-Form to auto-populate from document'}
+          >
+            <span aria-hidden="true">📸</span>
+            <span>{showSnapToForm ? 'Hide Document Extractor' : 'Snap & Auto-Fill ID'}</span>
+          </button>
+
           {fields.length > 0 && (
             <button
               type="button"
@@ -399,6 +442,16 @@ export default function VoiceForm({ documentText }) {
           )}
         </div>
       </div>
+
+      {/* Embedded Snap-to-Form Auto-Fill Module */}
+      {showSnapToForm && (
+        <div className="snap-to-form-embedded-container" style={{ margin: '1rem 0 1.5rem' }}>
+          <SnapToForm
+            onApplyFields={handleApplySnapFields}
+            onClose={() => setShowSnapToForm(false)}
+          />
+        </div>
+      )}
 
       {/* Hidden Native File Input */}
       <input
@@ -588,9 +641,23 @@ export default function VoiceForm({ documentText }) {
         </div>
       )}
 
-      {/* 4. DYNAMIC FORM GRID (ONLY DISPLAYED IF FIELDS ARE DETECTED) */}
+      {/* 4. DYNAMIC TARGET FORM GRID (ONLY DISPLAYED IF FIELDS ARE DETECTED OR AUTO-FILLED) */}
       {fields.length > 0 && (
-        <form onSubmit={handleRequestSubmit} className="accessible-form">
+        <form onSubmit={handleRequestSubmit} className="accessible-form" aria-label="Target Form">
+          <div className="target-form-header" style={{ marginBottom: '1.25rem', paddingBottom: '0.75rem', borderBottom: '1px solid rgba(255, 255, 255, 0.1)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <h4 style={{ margin: 0, fontSize: '1.15rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <span aria-hidden="true">📝</span>
+                <span>Target Form</span>
+                <span className="badge badge-info" style={{ fontSize: '0.75rem' }}>
+                  {fields.length} {fields.length === 1 ? 'Field' : 'Fields'}
+                </span>
+              </h4>
+              <span className="card-hint" style={{ margin: 0 }}>
+                Review and edit fields below with keyboard or voice
+              </span>
+            </div>
+          </div>
           <div className="form-grid">
             {fields.map((field) => {
               const isUpdated = recentlyFilledFields.includes(field.id);
@@ -603,7 +670,12 @@ export default function VoiceForm({ documentText }) {
                     <span>{field.label}</span>
                     {isUpdated && (
                       <span className="field-updated-badge" aria-live="polite">
-                        ✓ Voice filled
+                        {field.autoFilled ? '✓ Auto-filled' : '✓ Voice filled'}
+                      </span>
+                    )}
+                    {!isUpdated && field.autoFilled && (
+                      <span className="field-autofilled-badge" aria-live="polite">
+                        ✓ Auto-filled
                       </span>
                     )}
                   </label>

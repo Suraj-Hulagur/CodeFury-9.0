@@ -1,7 +1,8 @@
 /**
  * Speech Service
  * Modular Web Speech API wrapper with strict regional voice checking
- * (Kannada, Hindi, English).
+ * (Kannada, Hindi, English), reliable voice loading, safe sequential chunking
+ * for long OCR documents, and pause/resume/stop queue management.
  */
 
 export const SUPPORTED_LANGUAGES = [
@@ -14,6 +15,10 @@ class SpeechService {
   constructor() {
     this.currentUtterance = null;
     this.isPausedState = false;
+    this.isSpeakingState = false;
+    this.queue = [];
+    this.currentChunkIndex = 0;
+    this.activeOptions = null;
   }
 
   /**
@@ -58,15 +63,23 @@ class SpeechService {
   }
 
   /**
-   * Filter voices matching a specific language code
+   * Filter voices matching a specific language code (case-insensitive)
    */
   getVoicesForLanguage(voices, langCode) {
     const langObj = SUPPORTED_LANGUAGES.find((l) => l.code === langCode);
-    const prefix = langObj ? langObj.matchPrefix.toLowerCase() : langCode.toLowerCase();
+    const prefix = langObj ? langObj.matchPrefix.toLowerCase() : (langCode || 'en').toLowerCase();
 
     return (voices || []).filter((voice) => {
-      const vLang = (voice.lang || '').toLowerCase().replace('_', '-');
-      return vLang.startsWith(prefix) || vLang.includes(prefix);
+      const vLang = (voice.lang || '').toLowerCase().replace(/_/g, '-');
+      const vName = (voice.name || '').toLowerCase();
+      return (
+        vLang === prefix ||
+        vLang.startsWith(prefix + '-') ||
+        vLang.startsWith(prefix + '_') ||
+        (langCode === 'kn' && (vLang.includes('kn-in') || vLang.includes('kn') || vLang.includes('kan') || vName.includes('kannada'))) ||
+        (langCode === 'hi' && (vLang.includes('hi-in') || vLang.includes('hi') || vLang.includes('hin') || vName.includes('hindi'))) ||
+        (langCode === 'en' && (vLang.startsWith('en') || vLang.includes('en-')))
+      );
     });
   }
 
@@ -80,12 +93,28 @@ class SpeechService {
 
   /**
    * Select best voice for the chosen language.
+   * For English, prefers: en-IN -> en-US -> en-GB -> any en-* voice.
    * If requiresStrictVoice is true and no native voice is installed, returns null.
    */
   getBestVoice(voices, langCode) {
-    if (!voices || voices.length === 0) return null;
+    const available = voices && voices.length > 0 ? voices : this.getVoices();
+    if (!available || available.length === 0) return null;
 
-    const matchingVoices = this.getVoicesForLanguage(voices, langCode);
+    if (langCode === 'en' || !langCode) {
+      const enIn = available.find((v) => (v.lang || '').toLowerCase().replace(/_/g, '-').startsWith('en-in'));
+      if (enIn) return enIn;
+      const enUs = available.find((v) => (v.lang || '').toLowerCase().replace(/_/g, '-').startsWith('en-us'));
+      if (enUs) return enUs;
+      const enGb = available.find((v) => (v.lang || '').toLowerCase().replace(/_/g, '-').startsWith('en-gb'));
+      if (enGb) return enGb;
+      const anyEn = available.find((v) => (v.lang || '').toLowerCase().startsWith('en'));
+      if (anyEn) return anyEn;
+      const defaultVoice = available.find((v) => v.default);
+      if (defaultVoice) return defaultVoice;
+      return available[0];
+    }
+
+    const matchingVoices = this.getVoicesForLanguage(available, langCode);
     if (matchingVoices.length > 0) {
       return matchingVoices.find((v) => v.default) || matchingVoices[0];
     }
@@ -96,16 +125,71 @@ class SpeechService {
       return null;
     }
 
-    // Default English fallback for English or general speech
-    const defaultVoice = voices.find((v) => v.default);
+    const defaultVoice = available.find((v) => v.default);
     if (defaultVoice) return defaultVoice;
 
-    const englishVoice = voices.find((v) => (v.lang || '').toLowerCase().startsWith('en'));
-    return englishVoice || voices[0];
+    return available[0];
   }
 
   /**
-   * Speaks the provided text with given configurations
+   * Splits text into manageable chunks (~150-200 words) at sentence/paragraph boundaries.
+   * Prevents cutting words in half and avoids Chrome long-text SpeechSynthesis freezing.
+   */
+  splitIntoChunks(text, targetWords = 200) {
+    if (!text || typeof text !== 'string') return [];
+    const trimmed = text.trim();
+    if (!trimmed) return [];
+
+    const totalWords = trimmed.split(/\s+/).filter(Boolean).length;
+    if (totalWords <= targetWords) {
+      return [trimmed];
+    }
+
+    const paragraphs = trimmed.split(/\n+/).map((p) => p.trim()).filter(Boolean);
+    const chunks = [];
+    let currentChunkWords = [];
+
+    for (const paragraph of paragraphs) {
+      const sentences = paragraph.match(/[^.!?।]+(?:[.!?।]+|$)/g) || [paragraph];
+
+      for (let sentence of sentences) {
+        sentence = sentence.trim();
+        if (!sentence) continue;
+
+        const sentenceWords = sentence.split(/\s+/).filter(Boolean);
+
+        if (sentenceWords.length > targetWords) {
+          if (currentChunkWords.length > 0) {
+            chunks.push(currentChunkWords.join(' '));
+            currentChunkWords = [];
+          }
+          for (let i = 0; i < sentenceWords.length; i += targetWords) {
+            const wordGroup = sentenceWords.slice(i, i + targetWords);
+            chunks.push(wordGroup.join(' '));
+          }
+          continue;
+        }
+
+        if (currentChunkWords.length + sentenceWords.length > targetWords) {
+          if (currentChunkWords.length > 0) {
+            chunks.push(currentChunkWords.join(' '));
+            currentChunkWords = [];
+          }
+        }
+
+        currentChunkWords.push(...sentenceWords);
+      }
+    }
+
+    if (currentChunkWords.length > 0) {
+      chunks.push(currentChunkWords.join(' '));
+    }
+
+    return chunks.length > 0 ? chunks : [trimmed];
+  }
+
+  /**
+   * Speaks the provided text with given configurations, using sequential chunking for long text.
    */
   speak(text, options = {}) {
     if (!this.isSupported()) {
@@ -115,14 +199,14 @@ class SpeechService {
       return;
     }
 
-    const trimmedText = (text || '').trim();
-    if (!trimmedText) {
+    if (typeof text !== 'string' || !text.trim()) {
       if (options.onError) {
         options.onError(new Error('Please enter or extract some text to read aloud.'));
       }
       return;
     }
 
+    const trimmedText = text.trim();
     const langCode = options.lang || 'en';
     const langObj = SUPPORTED_LANGUAGES.find((l) => l.code === langCode);
 
@@ -140,64 +224,117 @@ class SpeechService {
       }
     }
 
-    // Cancel any ongoing speech before starting new utterance
+    // Stop any ongoing speech and prepare sequential chunk queue
     this.stop();
 
-    const utterance = new SpeechSynthesisUtterance(trimmedText);
-    this.currentUtterance = utterance; // Retain reference to prevent garbage collection drop
+    const chunks = this.splitIntoChunks(trimmedText, 200);
+    this.queue = chunks;
+    this.currentChunkIndex = 0;
+    this.activeOptions = options;
+    this.isSpeakingState = true;
+    this.isPausedState = false;
 
-    if (options.voice) {
-      utterance.voice = options.voice;
-      utterance.lang = options.voice.lang;
-    } else if (options.lang) {
-      const best = this.getBestVoice(this.getVoices(), options.lang);
-      if (best) {
-        utterance.voice = best;
-        utterance.lang = best.lang;
-      } else {
-        utterance.lang = langObj?.defaultTag || options.lang;
+    // Small delay if speech was previously active to allow browser to clear queue
+    setTimeout(() => {
+      if (this.isSpeakingState) {
+        this.speakChunk(0);
       }
+    }, 20);
+  }
+
+  /**
+   * Speaks a specific chunk by index and advances sequentially on completion.
+   */
+  speakChunk(index) {
+    if (!this.isSpeakingState || index >= this.queue.length) {
+      this.isSpeakingState = false;
+      this.isPausedState = false;
+      this.currentUtterance = null;
+      this.queue = [];
+      this.currentChunkIndex = 0;
+      if (this.activeOptions?.onEnd) {
+        this.activeOptions.onEnd();
+      }
+      return;
     }
 
-    utterance.rate = options.rate ?? 1.0;
-    utterance.pitch = options.pitch ?? 1.0;
-    utterance.volume = options.volume ?? 1.0;
+    this.currentChunkIndex = index;
+    const chunkText = this.queue[index];
+    const utterance = new SpeechSynthesisUtterance(chunkText);
+    this.currentUtterance = utterance; // Retain reference to prevent garbage collection drop
+
+    const langCode = this.activeOptions?.lang || 'en';
+    const langObj = SUPPORTED_LANGUAGES.find((l) => l.code === langCode);
+
+    // Resolve active voice from live browser voices
+    const liveVoices = this.getVoices();
+    let assignedVoice = null;
+    if (this.activeOptions?.voice && this.activeOptions.voice.voiceURI) {
+      assignedVoice = liveVoices.find((v) => v.voiceURI === this.activeOptions.voice.voiceURI) || this.activeOptions.voice;
+    } else if (langCode) {
+      assignedVoice = this.getBestVoice(liveVoices, langCode);
+    }
+
+    if (assignedVoice) {
+      utterance.voice = assignedVoice;
+      utterance.lang = assignedVoice.lang || langObj?.defaultTag || 'en-US';
+    } else {
+      utterance.lang = langObj?.defaultTag || (langCode === 'hi' ? 'hi-IN' : langCode === 'kn' ? 'kn-IN' : 'en-US');
+    }
+
+    utterance.rate = Math.max(0.5, Math.min(2.0, Number(this.activeOptions?.rate) || 1.0));
+    utterance.pitch = Math.max(0.5, Math.min(1.5, Number(this.activeOptions?.pitch) || 1.0));
+    utterance.volume = Math.max(0.0, Math.min(1.0, Number(this.activeOptions?.volume) || 1.0));
 
     utterance.onstart = () => {
       this.isPausedState = false;
-      if (options.onStart) options.onStart();
+      if (index === 0 && this.activeOptions?.onStart) {
+        this.activeOptions.onStart();
+      }
     };
 
     utterance.onend = () => {
-      this.isPausedState = false;
-      this.currentUtterance = null;
-      if (options.onEnd) options.onEnd();
+      if (!this.isSpeakingState) return;
+      // Advance to next chunk sequentially
+      this.speakChunk(index + 1);
     };
 
     utterance.onpause = () => {
       this.isPausedState = true;
-      if (options.onPause) options.onPause();
+      if (this.activeOptions?.onPause) this.activeOptions.onPause();
     };
 
     utterance.onresume = () => {
       this.isPausedState = false;
-      if (options.onResume) options.onResume();
+      if (this.activeOptions?.onResume) this.activeOptions.onResume();
     };
 
     utterance.onerror = (event) => {
-      this.isPausedState = false;
-      this.currentUtterance = null;
-      // Normal stop/cancel fires canceled error
+      console.error('TTS error:', event.error);
       if (event.error === 'canceled' || event.error === 'interrupted') {
-        if (options.onEnd) options.onEnd();
         return;
       }
-      if (options.onError) {
-        options.onError(new Error(event.error || 'An error occurred during speech playback.'));
+      this.isSpeakingState = false;
+      this.isPausedState = false;
+      this.currentUtterance = null;
+      this.queue = [];
+      if (this.activeOptions?.onError) {
+        this.activeOptions.onError(new Error(event.error || 'An error occurred during speech playback.'));
       }
     };
 
-    window.speechSynthesis.speak(utterance);
+    if (window.speechSynthesis.paused) {
+      window.speechSynthesis.resume();
+    }
+
+    try {
+      window.speechSynthesis.speak(utterance);
+    } catch (err) {
+      console.error('SpeechSynthesis.speak exception:', err);
+      if (this.activeOptions?.onError) {
+        this.activeOptions.onError(err);
+      }
+    }
   }
 
   /**
@@ -225,11 +362,14 @@ class SpeechService {
   }
 
   /**
-   * Stop/cancel current speech
+   * Stop/cancel current speech and clear remaining chunks from queue
    */
   stop(onStopCallback) {
     if (!this.isSupported()) return;
+    this.isSpeakingState = false;
     this.isPausedState = false;
+    this.queue = [];
+    this.currentChunkIndex = 0;
     this.currentUtterance = null;
     window.speechSynthesis.cancel();
     if (onStopCallback) onStopCallback();
@@ -240,7 +380,7 @@ class SpeechService {
    */
   isSpeaking() {
     if (!this.isSupported()) return false;
-    return window.speechSynthesis.speaking;
+    return this.isSpeakingState || window.speechSynthesis.speaking;
   }
 
   /**

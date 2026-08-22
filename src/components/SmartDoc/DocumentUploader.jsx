@@ -1,5 +1,5 @@
 import { useState, useRef, useId } from 'react';
-import ocrService from '../../services/ocrService';
+import ocrService, { SUPPORTED_OCR_LANGUAGES } from '../../services/ocrService';
 
 export default function DocumentUploader({
   file,
@@ -7,6 +7,8 @@ export default function DocumentUploader({
   ocrProgress,
   ocrStatus,
   ocrStatusText,
+  ocrLang = 'eng',
+  onOcrLangChange,
   onFileSelected,
   onFileRemoved,
   onStartOCR,
@@ -17,6 +19,7 @@ export default function DocumentUploader({
   const fileInputRef = useRef(null);
   const uploadAreaId = useId();
   const fileInputId = useId();
+  const langSelectId = useId();
 
   const handleFileChange = (e) => {
     const selected = e.target.files?.[0];
@@ -83,6 +86,29 @@ export default function DocumentUploader({
           <span>{localError}</span>
         </div>
       )}
+
+      {/* OCR Language Selector */}
+      <div className="ocr-lang-bar">
+        <div className="form-group-inline">
+          <label htmlFor={langSelectId} className="control-label-sm">
+            <span aria-hidden="true">🌐</span> OCR Recognition Language:
+          </label>
+          <select
+            id={langSelectId}
+            className="app-select app-select-sm"
+            value={ocrLang}
+            onChange={(e) => onOcrLangChange && onOcrLangChange(e.target.value)}
+            disabled={isProcessing || disabled}
+            aria-label="Select OCR recognition language"
+          >
+            {SUPPORTED_OCR_LANGUAGES.map((lang) => (
+              <option key={lang.code} value={lang.code}>
+                {lang.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
 
       {!file ? (
         <div
