@@ -260,6 +260,15 @@ export default function InclusionMap({ lang = 'en', t }) {
                 className="w-full px-3 py-2 text-xs bg-slate-800 border border-slate-700 rounded-lg text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
               />
 
+              {/* Color Gradient Legend */}
+              <div className="flex flex-col gap-1 px-1">
+                <div className="flex justify-between text-[10px] text-slate-400 font-mono">
+                  <span>Lower %</span>
+                  <span>Higher %</span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-gradient-to-r from-[#c4b5fd] via-[#8b5cf6] to-[#4c1d95]" />
+              </div>
+
               {/* State List Directory */}
               <div className="flex-1 overflow-y-auto pr-1 space-y-1.5">
                 {stateList.map((st) => (
@@ -345,9 +354,14 @@ export default function InclusionMap({ lang = 'en', t }) {
                       className="p-2 rounded bg-slate-800/80 border border-slate-700/60"
                     >
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-indigo-300 text-[11px]">
-                          {scheme.name}
-                        </span>
+                        <a 
+                          href={`https://www.google.com/search?q=${encodeURIComponent(scheme.name + " " + scheme.type + " scheme PwD India")}`} 
+                          target="_blank" 
+                          rel="noopener noreferrer"
+                          className="font-bold text-indigo-300 text-[11px] hover:text-indigo-200 hover:underline cursor-pointer"
+                        >
+                          {scheme.name} <i className="fa-solid fa-arrow-up-right-from-square text-[9px] ml-1"></i>
+                        </a>
                         <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-700 text-slate-300">
                           {scheme.type}
                         </span>

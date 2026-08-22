@@ -13,6 +13,7 @@ import DynamicBackground from './components/DynamicBackground';
 import Community from './components/Community';
 import BrailleLearning from './components/BrailleLearning';
 import ExploreReels from './components/ExploreReels';
+import SmartDoc from './components/SmartDoc/SmartDoc';
 import VillageGame from './components/VillageGame/VillageGame';
 
 function SulabhaTitle() {
@@ -701,7 +702,7 @@ export default function App() {
           </div>
 
           <div className={`workspace-panel ${activePanel === 'panel-reader' ? 'active' : ''}`}>
-            <DocumentReader t={t} lang={lang} speakFeedback={speakFeedback} />
+            <SmartDoc t={t} lang={lang} speakFeedback={speakFeedback} />
           </div>
 
           <div className={`workspace-panel ${activePanel === 'panel-voice' ? 'active' : ''}`}>
