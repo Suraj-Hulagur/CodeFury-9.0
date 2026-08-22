@@ -10,13 +10,20 @@
   },
   "dependencies": {
     "maplibre-gl": "^6.5.0",
+    "pdfjs-dist": "^6.2.108",
     "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "react-dom": "^18.2.0",
+    "@clerk/clerk-react": "^5.0.3",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.3",
     "@types/react": "^18.2.0",
     "@types/react-dom": "^18.2.0",
     "@vitejs/plugin-react": "^4.2.0",
+    "autoprefixer": "^10.5.4",
+    "postcss": "^8.5.26",
+    "tailwindcss": "^4.3.3",
     "vite": "^5.0.0"
   }
 }

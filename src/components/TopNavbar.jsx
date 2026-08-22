@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 
 export default function TopNavbar({ 
   activePanel, 
@@ -7,7 +7,14 @@ export default function TopNavbar({
   openAuthModal,
   isDarkMode,
   setIsDarkMode,
-  toggleAccessDrawer
+  toggleAccessDrawer,
+  voiceNavEnabled,
+  setVoiceNavEnabled,
+  voiceGuidanceEnabled,
+  setVoiceGuidanceEnabled,
+  speakFeedback,
+  isClerkActive = false,
+  clerkUserButton = null
 }) {
   
   const mainTabs = [
