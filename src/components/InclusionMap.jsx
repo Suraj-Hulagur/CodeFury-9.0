@@ -1,6 +1,4 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import * as maplibregl from 'maplibre-gl';
-import 'maplibre-gl/dist/maplibre-gl.css';
 import {
   INDIA_INCLUSION_DATA,
   STATE_CENTROIDS,
@@ -17,7 +15,7 @@ export default function InclusionMap({ lang = 'en', t }) {
   const [isMobile, setIsMobile] = useState(false);
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
-  const selectedFeatureIdRef = useRef(null);
+  const geojsonLayerRef = useRef(null);
 
   const ui = UI_TRANSLATIONS[lang] || UI_TRANSLATIONS.en;
 
@@ -63,127 +61,107 @@ export default function InclusionMap({ lang = 'en', t }) {
     return { name, ...raw };
   }, [selectedState, lang]);
 
+  // Initialize Leaflet map
   useEffect(() => {
-    if (!mapContainerRef.current) return;
+    if (!mapContainerRef.current || mapRef.current) return;
+    const L = window.L;
+    if (!L) return;
 
-    const map = new maplibregl.Map({
-      container: mapContainerRef.current,
-      style: 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json',
-      center: [78.9629, 22.5937],
-      zoom: 4.2,
-      minZoom: 3,
-      maxZoom: 10,
+    // India bounds
+    const indiaBounds = L.latLngBounds([6.5, 68.0], [37.5, 97.5]);
+
+    const map = L.map(mapContainerRef.current, {
+      center: [22.5, 82.0],
+      zoom: 5,
+      minZoom: 4,
+      maxZoom: 8,
+      zoomControl: true,
+      maxBounds: indiaBounds.pad(0.5),
     });
+
+    // Force Leaflet to recalculate container size (fixes flex layout issues)
+    setTimeout(() => map.invalidateSize(), 200);
+    setTimeout(() => map.invalidateSize(), 500);
+
+    // Use CartoDB dark tiles to match the app's dark theme
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+      attribution: '&copy; OpenStreetMap &copy; CARTO',
+      subdomains: 'abcd',
+      maxZoom: 20,
+    }).addTo(map);
 
     mapRef.current = map;
 
-    map.on('load', async () => {
-      try {
-        const res = await fetch('/india-states.geojson');
-        const geojson = await res.json();
-
-        map.addSource('india-states', {
-          type: 'geojson',
-          data: geojson,
-          generateId: true,
-        });
-
-        const stops = Object.entries(INDIA_INCLUSION_DATA).map(([name, data]) => [
-          name,
-          getChoroplethColor(data.disabilityPercent),
-        ]);
-
-        map.addLayer({
-          id: 'states-fill',
-          type: 'fill',
-          source: 'india-states',
-          paint: {
-            'fill-color': [
-              'match',
-              ['get', 'ST_NM'],
-              ...stops.flat(),
-              '#e0e7ff',
-            ],
-            'fill-opacity': [
-              'case',
-              ['boolean', ['feature-state', 'hover'], false],
-              0.95,
-              ['boolean', ['feature-state', 'selected'], false],
-              1.0,
-              0.8,
-            ],
-          },
-        });
-
-        map.addLayer({
-          id: 'states-borders',
-          type: 'line',
-          source: 'india-states',
-          paint: {
-            'line-color': [
-              'case',
-              ['boolean', ['feature-state', 'selected'], false],
-              '#4c1d95',
-              '#ffffff',
-            ],
-            'line-width': [
-              'case',
-              ['boolean', ['feature-state', 'selected'], false],
-              3,
-              1.2,
-            ],
-          },
-        });
-
-        let hoveredId = null;
-
-        map.on('mousemove', 'states-fill', (e) => {
-          if (e.features && e.features.length > 0) {
-            map.getCanvas().style.cursor = 'pointer';
-            if (hoveredId !== null) {
-              map.setFeatureState({ source: 'india-states', id: hoveredId }, { hover: false });
-            }
-            hoveredId = e.features[0].id;
-            map.setFeatureState({ source: 'india-states', id: hoveredId }, { hover: true });
-          }
-        });
-
-        map.on('mouseleave', 'states-fill', () => {
-          map.getCanvas().style.cursor = '';
-          if (hoveredId !== null) {
-            map.setFeatureState({ source: 'india-states', id: hoveredId }, { hover: false });
-            hoveredId = null;
-          }
-        });
-
-        map.on('click', 'states-fill', (e) => {
-          if (e.features && e.features.length > 0) {
-            const stName = e.features[0].properties.NAME_1 || e.features[0].properties.ST_NM;
-            const fid = e.features[0].id;
-
-            if (selectedFeatureIdRef.current !== null) {
-              map.setFeatureState(
-                { source: 'india-states', id: selectedFeatureIdRef.current },
-                { selected: false }
-              );
-            }
-            selectedFeatureIdRef.current = fid;
-            map.setFeatureState({ source: 'india-states', id: fid }, { selected: true });
-
-            setSelectedState(stName);
-          }
-        });
-
-        // Fit India bounds nicely
-        map.fitBounds([[68.0, 6.5], [97.5, 37.5]], { padding: 30, duration: 1000 });
-      } catch (err) {
-        console.error('Error loading GeoJSON:', err);
+    // The map may initialize while its parent panel is hidden (display: none),
+    // giving it a 0x0 size. Re-sync Leaflet whenever the container is actually shown/resized.
+    const resizeObserver = new ResizeObserver(() => {
+      map.invalidateSize();
+      if (geojsonLayerRef.current) {
+        map.fitBounds(geojsonLayerRef.current.getBounds(), { padding: [20, 20], animate: false });
       }
     });
+    resizeObserver.observe(mapContainerRef.current);
+
+    // Load GeoJSON
+    fetch(`${import.meta.env.BASE_URL}india-states.geojson`)
+      .then(res => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then(geojson => {
+        const layer = L.geoJSON(geojson, {
+          style: (feature) => {
+            const stateName = feature.properties.NAME_1;
+            const stateData = INDIA_INCLUSION_DATA[stateName];
+            const color = stateData ? getChoroplethColor(stateData.disabilityPercent) : '#6366f1';
+            return {
+              fillColor: color,
+              weight: 1.5,
+              opacity: 1,
+              color: '#1e1b4b',
+              fillOpacity: 0.85,
+            };
+          },
+          onEachFeature: (feature, layer) => {
+            const stateName = feature.properties.NAME_1;
+            const stateData = INDIA_INCLUSION_DATA[stateName];
+            if (stateData) {
+              layer.bindTooltip(`<b>${stateName}</b><br>${stateData.disabilityPercent}%`, {
+                sticky: true,
+                direction: 'top',
+                className: 'map-tooltip',
+              });
+            }
+            layer.on('click', () => {
+              setSelectedState(stateName);
+            });
+            layer.on('mouseover', (e) => {
+              e.target.setStyle({ weight: 3, color: '#a78bfa', fillOpacity: 1.0 });
+              e.target.bringToFront();
+            });
+            layer.on('mouseout', (e) => {
+              geojsonLayerRef.current?.resetStyle(e.target);
+            });
+          },
+        }).addTo(map);
+
+        geojsonLayerRef.current = layer;
+
+        // Fit map to India after GeoJSON loads
+        map.fitBounds(layer.getBounds(), { padding: [20, 20], animate: false });
+        // Re-fit after a small delay to ensure container is sized
+        setTimeout(() => {
+          map.invalidateSize();
+          map.fitBounds(layer.getBounds(), { padding: [20, 20], animate: false });
+        }, 300);
+      })
+      .catch(err => console.error('Error loading GeoJSON:', err));
 
     return () => {
+      resizeObserver.disconnect();
       map.remove();
       mapRef.current = null;
+      geojsonLayerRef.current = null;
     };
   }, []);
 
@@ -191,11 +169,7 @@ export default function InclusionMap({ lang = 'en', t }) {
     setSelectedState(stateName);
     const coords = STATE_CENTROIDS[stateName];
     if (coords && mapRef.current) {
-      mapRef.current.flyTo({
-        center: coords,
-        zoom: 6,
-        duration: 1200,
-      });
+      mapRef.current.flyTo([coords[1], coords[0]], 6, { duration: 1.2 });
     }
   };
 
@@ -216,8 +190,8 @@ export default function InclusionMap({ lang = 'en', t }) {
         </div>
         <button
           onClick={() => {
-            if (mapRef.current) {
-              mapRef.current.fitBounds([[68.0, 6.5], [97.5, 37.5]], { padding: 30, duration: 1000 });
+            if (mapRef.current && geojsonLayerRef.current) {
+              mapRef.current.fitBounds(geojsonLayerRef.current.getBounds(), { padding: [20, 20] });
             }
           }}
           className="px-3 py-1.5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 rounded-lg transition"
@@ -229,23 +203,24 @@ export default function InclusionMap({ lang = 'en', t }) {
       {/* Main Map & Directory Grid */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'row', width: '100%', position: 'relative', overflow: 'hidden' }}>
         {/* Map Viewport */}
-        <div ref={mapContainerRef} style={{ flex: 1, width: '100%', height: '100%', minHeight: '400px' }} />
+        <div ref={mapContainerRef} style={{ flex: 1, width: '100%', height: '100%', minHeight: '400px', zIndex: 1 }} />
 
         {/* Floating / Collapsible Sidebar */}
         <div
-          className="bg-slate-900/95 border-l border-slate-800 backdrop-blur z-10"
+          className="bg-slate-900/95 border-l border-slate-800 backdrop-blur"
           style={{ 
             transition: 'all 0.3s', 
             display: 'flex', 
             flexDirection: 'column',
             width: isSidebarOpen ? '384px' : '48px',
-            minWidth: isSidebarOpen ? '384px' : '48px'
+            minWidth: isSidebarOpen ? '384px' : '48px',
+            zIndex: 5,
           }}
         >
           <div className="p-3 border-b border-slate-800 flex items-center justify-between bg-slate-800/40">
             {isSidebarOpen && (
               <span className="text-sm font-semibold text-slate-200">
-                {ui.searchState}
+                {ui.searchState || 'Search state'}
               </span>
             )}
             <button
@@ -299,7 +274,7 @@ export default function InclusionMap({ lang = 'en', t }) {
 
         {/* Selected State Detail Modal/Drawer */}
         {selectedData && (
-          <div className="absolute bottom-4 left-4 right-4 md:right-auto md:w-[420px] max-h-[80%] bg-slate-900/95 border border-indigo-500/40 rounded-xl p-4 shadow-2xl backdrop-blur z-20 overflow-y-auto text-xs space-y-3 animate-fade-in">
+          <div className="absolute bottom-4 left-4 right-4 md:right-auto md:w-[420px] max-h-[80%] bg-slate-900/95 border border-indigo-500/40 rounded-xl p-4 shadow-2xl backdrop-blur overflow-y-auto text-xs space-y-3 animate-fade-in" style={{ zIndex: 10 }}>
             <div className="flex items-start justify-between border-b border-slate-800 pb-2">
               <div>
                 <h3 className="text-base font-bold text-indigo-300">
@@ -334,9 +309,9 @@ export default function InclusionMap({ lang = 'en', t }) {
 
             {/* Languages */}
             <div>
-              <span className="font-semibold text-slate-300">{ui.languages}:</span>
+              <span className="font-semibold text-slate-300">{ui.languages || 'Languages'}:</span>
               <p className="text-slate-400 mt-0.5 text-[11px]">
-                {selectedData.languages?.join(", ")}
+                {selectedData.languages?.join(", ") || selectedData.topLanguages?.join(", ")}
               </p>
             </div>
 
