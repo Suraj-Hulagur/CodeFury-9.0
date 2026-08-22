@@ -713,7 +713,7 @@ export default function App() {
           </div>
 
           <div className={`workspace-panel ${activePanel === 'panel-community' ? 'active' : ''}`} style={{ display: activePanel === 'panel-community' ? 'flex' : 'none', flexDirection: 'column', gap: '30px' }}>
-            <Community t={t} speakFeedback={speakFeedback} />
+            <Community t={t} lang={lang} speakFeedback={speakFeedback} />
           </div>
 
           <div className={`workspace-panel ${activePanel === 'panel-explore' ? 'active' : ''}`} style={{ display: activePanel === 'panel-explore' ? 'flex' : 'none', flexDirection: 'column', gap: '30px' }}>
